@@ -1,7 +1,9 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { supabase, Job, Profile } from '../lib/supabase';
+import { Job, Profile } from '../lib/types';
 import { useAuth } from '../context/AuthContext';
+import { apiRequest, API_BASE_URL } from '../lib/api';
+import { mapBackendJob, mapUserToProfile } from '../lib/mappers';
 import {
   MapPin,
   DollarSign,
@@ -27,7 +29,6 @@ import {
   AlertCircle,
   PartyPopper,
   FileText,
-  Play,
   Clock3,
   TrendingUp,
   Award,
@@ -35,6 +36,8 @@ import {
   FileCheck,
 } from 'lucide-react';
 import { format, formatDistanceToNow } from 'date-fns';
+
+const TOKEN_KEY = 'job_portal_token';
 
 const getCompanyImage = (name?: string | null, logoUrl?: string | null, size = 200) => {
   if (logoUrl?.startsWith('http')) return logoUrl;
@@ -79,29 +82,14 @@ export default function JobDetailPage() {
 
   const fetchJob = async () => {
     try {
-      const { data, error } = await supabase
-        .from('jobs')
-        .select(`*, company:companies(*), recruiter:profiles!jobs_recruiter_id_fkey(*)`)
-        .eq('id', id)
-        .single();
-
-      if (!error && data) {
-        setJob(data);
-        setRecruiter(data.recruiter);
-
-        if (profile && profile.id !== data.recruiter_id) {
-          await supabase.from('job_analytics').insert({ job_id: id, viewer_id: profile.id, action: 'view' });
-          await supabase.from('jobs').update({ view_count: (data.view_count || 0) + 1 }).eq('id', id);
-        }
-
-        const { data: similarData } = await supabase
-          .from('jobs')
-          .select(`*, company:companies(name, logo_url)`)
-          .eq('status', 'active')
-          .neq('id', id)
-          .limit(4);
-        setSimilarJobs(similarData || []);
+      const data = await apiRequest<any>(`/jobs/${id}`);
+      const mappedJob = mapBackendJob(data);
+      setJob(mappedJob);
+      if (data.recruiterId && typeof data.recruiterId !== 'string') {
+        setRecruiter(mapUserToProfile(data.recruiterId));
       }
+      const similarData = await apiRequest<any[]>('/jobs?status=active');
+      setSimilarJobs(similarData.map(mapBackendJob).filter((j) => j.id !== id).slice(0, 4));
     } catch (error) {
       console.error('Error fetching job:', error);
     } finally {
@@ -123,53 +111,34 @@ export default function JobDetailPage() {
 
   const checkSavedAndApplied = async () => {
     if (!profile || !id) return;
-    const [savedRes, appliedRes] = await Promise.all([
-      supabase.from('saved_jobs').select('id').eq('user_id', profile.id).eq('job_id', id).maybeSingle(),
-      supabase.from('job_applications').select('id').eq('applicant_id', profile.id).eq('job_id', id).maybeSingle(),
-    ]);
-    setIsSaved(!!savedRes.data);
-    setHasApplied(!!appliedRes.data);
+    const appliedRes = await apiRequest<any[]>(`/applications?applicantId=${profile.id}&jobId=${id}`);
+    setIsSaved(false);
+    setHasApplied(appliedRes.length > 0);
     setSelectedResume(profile.resume_url);
   };
 
   const toggleSaveJob = async () => {
     if (!profile || !id) return;
-    if (isSaved) {
-      await supabase.from('saved_jobs').delete().eq('user_id', profile.id).eq('job_id', id);
-      setIsSaved(false);
-    } else {
-      await supabase.from('saved_jobs').insert({ user_id: profile.id, job_id: id });
-      setIsSaved(true);
-    }
+    setIsSaved(!isSaved);
   };
 
   const handleApply = async () => {
     if (!profile || !job || !recruiter) return;
     setApplyLoading(true);
     try {
-      const { error } = await supabase.from('job_applications').insert({
-        job_id: job.id,
-        applicant_id: profile.id,
-        recruiter_id: recruiter.id,
-        resume_url: selectedResume || profile.resume_url,
-        cover_letter: coverLetter || null,
-        status: 'applied',
+      await apiRequest('/applications', {
+        method: 'POST',
+        body: {
+          jobId: job.id,
+          applicantId: profile.id,
+          recruiterId: recruiter.id,
+          resumeUrl: selectedResume || profile.resume_url,
+          coverLetter: coverLetter || null,
+        },
       });
-
-      if (!error) {
-        await supabase.from('job_analytics').insert({ job_id: job.id, viewer_id: profile.id, action: 'apply_click' });
-        await supabase.from('jobs').update({ application_count: (job.application_count || 0) + 1 }).eq('id', job.id);
-        await supabase.from('notifications').insert({
-          user_id: recruiter.id,
-          type: 'application_update',
-          title: 'New Application Received',
-          message: `${profile.full_name} applied for ${job.title}`,
-          data: { job_id: job.id, applicant_id: profile.id },
-        });
-        setHasApplied(true);
-        setShowApplyModal(false);
-        setShowSuccessModal(true);
-      }
+      setHasApplied(true);
+      setShowApplyModal(false);
+      setShowSuccessModal(true);
     } catch (error) {
       console.error('Error applying:', error);
     } finally {
@@ -179,18 +148,44 @@ export default function JobDetailPage() {
 
   const handleResumeUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !profile) return;
+    if (!file) return;
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (!token) {
+      alert('Please login again to upload resume.');
+      return;
+    }
+
     setApplyLoading(true);
     try {
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${profile.id}/resume.${fileExt}`;
-      const { error: uploadError } = await supabase.storage.from('resumes').upload(fileName, file, { upsert: true });
-      if (!uploadError) {
-        const { data } = supabase.storage.from('resumes').getPublicUrl(fileName);
-        setSelectedResume(data.publicUrl);
+      const body = new FormData();
+      body.append('resume', file);
+
+      const response = await fetch(`${API_BASE_URL}/auth/me/resume`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body,
+      });
+
+      if (!response.ok) {
+        alert('Resume upload failed. Please try again.');
+        return;
       }
+
+      const data = await response.json();
+      if (data?.resumeUrl) {
+        setSelectedResume(data.resumeUrl);
+      } else if (data?.resume_url) {
+        setSelectedResume(data.resume_url);
+      } else if (data?._id) {
+        // Fallback for user payload shape from auth routes
+        setSelectedResume(data.resumeUrl || null);
+      }
+      alert('Resume uploaded and selected successfully.');
     } catch (error) {
-      console.error('Error uploading resume:', error);
+      console.error('Resume upload failed:', error);
+      alert('Resume upload failed. Please try again.');
     } finally {
       setApplyLoading(false);
     }
@@ -366,6 +361,16 @@ export default function JobDetailPage() {
                 <Target className="w-6 h-6 text-red-500 mx-auto mb-2" />
                 <p className="text-sm text-slate-500">Deadline</p>
                 <p className="font-bold text-slate-900">{job.deadline ? format(new Date(job.deadline), 'MMM d') : 'Open'}</p>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-100 p-6">
+              <h2 className="text-lg font-bold text-slate-900 mb-3">Recruiter Contact</h2>
+              <div className="grid md:grid-cols-2 gap-3 text-sm">
+                <p className="text-slate-700"><span className="font-semibold">Email:</span> {job.contact_email || 'Not provided'}</p>
+                <p className="text-slate-700"><span className="font-semibold">Phone:</span> {job.contact_phone || 'Not provided'}</p>
+                <p className="text-slate-700 md:col-span-2"><span className="font-semibold">Address:</span> {job.address || job.location || 'Not provided'}</p>
+                <p className="text-slate-700 md:col-span-2"><span className="font-semibold">Immediate Joiner:</span> {job.immediate_joiner ? 'Preferred' : 'Not required'}</p>
               </div>
             </div>
 

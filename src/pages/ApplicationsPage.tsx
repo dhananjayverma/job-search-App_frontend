@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { supabase, JobApplication } from '../lib/supabase';
+import { JobApplication } from '../lib/types';
+import { apiRequest } from '../lib/api';
+import { mapBackendApplication } from '../lib/mappers';
 import {
   Briefcase,
   Calendar,
@@ -11,12 +13,9 @@ import {
   XCircle,
   Eye,
   Star,
-  FileText,
-  Filter,
-  ChevronDown,
   MessageSquare,
 } from 'lucide-react';
-import { format, formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNow } from 'date-fns';
 
 const statusSteps = ['applied', 'under_review', 'shortlisted', 'interview_scheduled', 'selected', 'rejected'];
 
@@ -37,24 +36,10 @@ export default function ApplicationsPage() {
 
     setLoading(true);
     try {
-      let query = supabase
-        .from('job_applications')
-        .select(`
-          *,
-          job:jobs(
-            id, title, location, salary_min, salary_max, work_type,
-            company:companies(name, logo_url)
-          )
-        `)
-        .eq('applicant_id', profile.id)
-        .order('applied_at', { ascending: false });
-
-      if (filter !== 'all') {
-        query = query.eq('status', filter);
-      }
-
-      const { data } = await query;
-      setApplications((data as JobApplication[]) || []);
+      const params = new URLSearchParams({ applicantId: profile.id });
+      if (filter !== 'all') params.set('status', filter);
+      const data = await apiRequest<any[]>(`/applications?${params.toString()}`);
+      setApplications(data.map(mapBackendApplication));
     } catch (error) {
       console.error('Error fetching applications:', error);
     } finally {
@@ -89,6 +74,23 @@ export default function ApplicationsPage() {
     acc[app.status] = (acc[app.status] || 0) + 1;
     return acc;
   }, {} as Record<string, number>);
+
+  const withdrawApplication = async (applicationId: string) => {
+    const ok = window.confirm('Withdraw this application?');
+    if (!ok) return;
+    await apiRequest(`/applications/${applicationId}`, {
+      method: 'PATCH',
+      body: { status: 'withdrawn' },
+    });
+    fetchApplications();
+  };
+
+  const deleteApplication = async (applicationId: string) => {
+    const ok = window.confirm('Delete this application record?');
+    if (!ok) return;
+    await apiRequest(`/applications/${applicationId}`, { method: 'DELETE' });
+    fetchApplications();
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 p-6 lg:p-8">
@@ -257,6 +259,20 @@ export default function ApplicationsPage() {
                     >
                       View Job
                     </Link>
+                    {app.status !== 'withdrawn' && app.status !== 'selected' && (
+                      <button
+                        onClick={() => withdrawApplication(app.id)}
+                        className="px-4 py-2 bg-amber-50 text-amber-700 rounded-lg text-sm font-medium hover:bg-amber-100"
+                      >
+                        Withdraw
+                      </button>
+                    )}
+                    <button
+                      onClick={() => deleteApplication(app.id)}
+                      className="px-4 py-2 bg-red-50 text-red-700 rounded-lg text-sm font-medium hover:bg-red-100"
+                    >
+                      Delete
+                    </button>
                     <Link
                       to={`/messages?userId=${app.recruiter_id}`}
                       className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-600 rounded-lg text-sm font-medium hover:bg-blue-100"

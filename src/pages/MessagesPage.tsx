@@ -1,312 +1,514 @@
-import { useState, useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { io, Socket } from 'socket.io-client';
 import { useAuth } from '../context/AuthContext';
-import { supabase, Conversation, Message, Profile } from '../lib/supabase';
-import {
-  Search,
-  Send,
-  Paperclip,
-  Image,
-  Mic,
-  Smile,
-  MoreVertical,
-  Phone,
-  Video,
-  Check,
-  CheckCheck,
-  Clock,
-  Loader2,
-  X,
-  FileText,
-  Play,
-  Square,
-  Calendar,
-  ChevronLeft,
-  Plus,
-} from 'lucide-react';
-import { format, formatDistanceToNow } from 'date-fns';
+import { apiRequest, API_BASE_URL } from '../lib/api';
+import { Send, Search, MessageSquare, Check, CheckCheck, X, ShieldBan, Trash2, ArchiveRestore } from 'lucide-react';
 
-const EMOJIS = ['😀', '😂', '🥰', '😍', '🤔', '😅', '👍', '👋', '🎉', '🔥', '❤️', '💯', '🙏', '😊', '🙌', '💪'];
-const getAvatarUrl = (name?: string | null, avatarUrl?: string | null) => {
-  if (avatarUrl?.startsWith('http')) return avatarUrl;
-  return `https://ui-avatars.com/api/?name=${encodeURIComponent(name || 'User')}&background=0f766e&color=fff&size=200`;
+const SOCKET_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, '');
+
+type ChatUser = {
+  _id: string;
+  fullName: string;
+  email: string;
+  role: 'job_seeker' | 'recruiter' | 'admin';
+  avatarUrl?: string;
+};
+
+type Conversation = {
+  _id: string;
+  participantOne: ChatUser;
+  participantTwo: ChatUser;
+  lastMessageAt: string;
+  blockedBy?: string | ChatUser | null;
+  archivedBy?: string[];
+};
+
+type ChatMessage = {
+  _id: string;
+  conversationId: string;
+  senderId: ChatUser | string;
+  content: string;
+  createdAt: string;
+  isRead: boolean;
 };
 
 export default function MessagesPage() {
   const { profile } = useAuth();
-  const [searchParams] = useSearchParams();
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [newMessage, setNewMessage] = useState('');
+  const [text, setText] = useState('');
+  const [query, setQuery] = useState('');
+  const [users, setUsers] = useState<ChatUser[]>([]);
+  const [showUserPicker, setShowUserPicker] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [sending, setSending] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [typing, setTyping] = useState(false);
-  const [showEmojis, setShowEmojis] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
-  const [showScheduleModal, setShowScheduleModal] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const messageSubscription = useRef<any>(null);
-  const typingTimeout = useRef<NodeJS.Timeout | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const showTyping = () => { setTyping(true); if (typingTimeout.current) clearTimeout(typingTimeout.current); typingTimeout.current = setTimeout(() => setTyping(false), 3000); };
-  const scrollToBottom = () => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); };
-  useEffect(() => { if (profile) { fetchConversations(); setupRealtimeMessages(); } return () => { if (messageSubscription.current) messageSubscription.current.unsubscribe(); }; }, [profile]);
-  useEffect(() => { if (selectedConversation) { fetchMessages(selectedConversation.id); markMessagesAsRead(); } }, [selectedConversation]);
-  useEffect(() => { const userId = searchParams.get('userId'); if (userId && profile && conversations.length > 0) { const existing = conversations.find(c => c.participant_one === userId || c.participant_two === userId); if (existing) setSelectedConversation(existing); else createConversation(userId); } }, [searchParams, conversations, profile]);
-  useEffect(() => { scrollToBottom(); }, [messages]);
+  const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
+  const [toasts, setToasts] = useState<Array<{ id: string; text: string }>>([]);
+  const [actionLoading, setActionLoading] = useState<'block' | 'delete' | 'archive' | null>(null);
+  const socketRef = useRef<Socket | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
 
-  const fetchConversations = async () => {
-    if (!profile) return;
-    try { const { data, error } = await supabase.from('conversations').select('*').or(`participant_one.eq.${profile.id},participant_two.eq.${profile.id}`).order('last_message_at', { ascending: false }); if (!error && data) { const conversationsWithUsers = await Promise.all(data.map(async (conv) => { const otherId = conv.participant_one === profile.id ? conv.participant_two : conv.participant_one; const { data: userData } = await supabase.from('profiles').select('*').eq('id', otherId).single(); const { data: lastMsg } = await supabase.from('messages').select('*').eq('conversation_id', conv.id).order('created_at', { ascending: false }).limit(1).single(); return { ...conv, other_user: userData as Profile, last_message: lastMsg as Message }; })); setConversations(conversationsWithUsers); } } catch (error) { console.error('Error fetching conversations:', error); } finally { setLoading(false); }
+  const myId = profile?.id;
+
+  const getOtherUser = (conversation: Conversation) => {
+    if (!myId) return conversation.participantOne;
+    return conversation.participantOne?._id === myId ? conversation.participantTwo : conversation.participantOne;
   };
 
-  const createConversation = async (otherUserId: string) => { if (!profile) return; const { data, error } = await supabase.from('conversations').insert({ participant_one: profile.id, participant_two: otherUserId }).select().single(); if (!error && data) { const { data: userData } = await supabase.from('profiles').select('*').eq('id', otherUserId).single(); const newConv = { ...data, other_user: userData as Profile }; setConversations([newConv, ...conversations]); setSelectedConversation(newConv); } };
+  const initials = (name?: string) => {
+    if (!name) return 'U';
+    const bits = name.trim().split(/\s+/).slice(0, 2);
+    return bits.map((b) => b[0]?.toUpperCase() || '').join('') || 'U';
+  };
 
-  const fetchMessages = async (conversationId: string) => { const { data } = await supabase.from('messages').select('*').eq('conversation_id', conversationId).order('created_at', { ascending: true }); setMessages((data as Message[]) || []); };
+  const filteredConversations = useMemo(() => {
+    const value = query.toLowerCase().trim();
+    if (!value) return conversations;
+    return conversations.filter((conversation) => {
+      const other = getOtherUser(conversation);
+      return other?.fullName?.toLowerCase().includes(value) || other?.email?.toLowerCase().includes(value);
+    });
+  }, [conversations, query]);
 
-  const setupRealtimeMessages = () => { if (!profile) return; messageSubscription.current = supabase.channel('messages').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => { const newMsg = payload.new as Message; if (newMsg.conversation_id === selectedConversation?.id) setMessages((prev) => [...prev, newMsg]); fetchConversations(); }).subscribe(); };
+  const loadConversations = async () => {
+    if (!myId) return;
+    const mode = showArchived ? '&archived=true' : '';
+    const data = await apiRequest<Conversation[]>(`/messages/conversations?userId=${myId}${mode}`);
+    setConversations(data);
+    setSelectedConversation((prev) => {
+      if (!prev) return prev;
+      const refreshed = data.find((conversation) => conversation._id === prev._id);
+      return refreshed || null;
+    });
+  };
 
-  const markMessagesAsRead = async () => { if (!selectedConversation || !profile) return; await supabase.from('messages').update({ is_read: true }).eq('conversation_id', selectedConversation.id).neq('sender_id', profile.id).eq('is_read', false); };
+  const loadMessages = async (conversationId: string) => {
+    const data = await apiRequest<ChatMessage[]>(`/messages/conversations/${conversationId}`);
+    setMessages(data);
+    if (myId) {
+      await apiRequest(`/messages/read/${conversationId}`, {
+        method: 'PATCH',
+        body: { userId: myId },
+      });
+      window.dispatchEvent(new Event('counts:refresh'));
+    }
+  };
 
-  const sendMessage = async () => { if (!newMessage.trim() || !selectedConversation || !profile || sending) return; setSending(true); const messageContent = newMessage.trim(); setNewMessage(''); try { await supabase.from('messages').insert({ conversation_id: selectedConversation.id, sender_id: profile.id, content: messageContent, message_type: 'text' }); await supabase.from('conversations').update({ last_message_at: new Date().toISOString() }).eq('id', selectedConversation.id); await supabase.from('notifications').insert({ user_id: selectedConversation.other_user?.id, type: 'new_message', title: 'New Message', message: `${profile.full_name} sent you a message`, data: { conversation_id: selectedConversation.id } }); } catch (error) { console.error('Error sending message:', error); } finally { setSending(false); } };
+  useEffect(() => {
+    if (!profile?.id) return;
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'file' | 'image') => { const file = e.target.files?.[0]; if (!file || !selectedConversation || !profile) return; setSending(true); try { const fileExt = file.name.split('.').pop(); const fileName = `${profile.id}/${Date.now()}.${fileExt}`; const { error: uploadError } = await supabase.storage.from('chat-files').upload(fileName, file); if (!uploadError) { const { data } = supabase.storage.from('chat-files').getPublicUrl(fileName); await supabase.from('messages').insert({ conversation_id: selectedConversation.id, sender_id: profile.id, content: file.name, file_url: data.publicUrl, message_type: type }); } } catch (error) { console.error('Error uploading file:', error); } finally { setSending(false); } };
+    const socket = io(SOCKET_BASE_URL, {
+      transports: ['websocket', 'polling'],
+    });
+    socketRef.current = socket;
 
-  const filteredConversations = conversations.filter((conv) => conv.other_user?.full_name?.toLowerCase().includes(searchQuery.toLowerCase()));
-  const requestVideoCall = () => alert('Video call feature coming soon!');
+    socket.emit('join:user', profile.id);
+
+    socket.on('message:new', (message: ChatMessage) => {
+      if (selectedConversation?._id === message.conversationId) {
+        setMessages((prev) => [...prev, message]);
+        if (myId) {
+          apiRequest(`/messages/read/${message.conversationId}`, {
+            method: 'PATCH',
+            body: { userId: myId },
+          }).catch(() => undefined);
+        }
+      } else {
+        setToasts((prev) => [
+          { id: `${Date.now()}`, text: `New message: ${message.content || 'You received a message'}` },
+          ...prev,
+        ].slice(0, 3));
+      }
+      loadConversations();
+    });
+
+    socket.on('conversation:updated', () => {
+      loadConversations();
+    });
+
+    socket.on('conversation:blocked', ({ conversationId, blockedBy }: { conversationId: string; blockedBy: string | null }) => {
+      setConversations((prev) => prev.map((conversation) => (
+        conversation._id === conversationId ? { ...conversation, blockedBy } : conversation
+      )));
+      setSelectedConversation((prev) => {
+        if (!prev || prev._id !== conversationId) return prev;
+        return { ...prev, blockedBy };
+      });
+    });
+
+    socket.on('conversation:deleted', ({ conversationId }: { conversationId: string }) => {
+      setConversations((prev) => prev.filter((conversation) => conversation._id !== conversationId));
+      setSelectedConversation((prev) => (prev?._id === conversationId ? null : prev));
+      setMessages((prev) => prev.filter((message) => message.conversationId !== conversationId));
+    });
+
+    socket.on('conversation:read', ({ conversationId }: { conversationId: string }) => {
+      if (selectedConversation?._id === conversationId) {
+        setMessages((prev) => prev.map((m) => ({ ...m, isRead: true })));
+      }
+      window.dispatchEvent(new Event('counts:refresh'));
+    });
+
+    socket.on('presence:users', (userIds: string[]) => {
+      setOnlineUserIds(userIds || []);
+    });
+
+    socket.on('notification:new', (payload: { type: string; message: string }) => {
+      if (payload?.type === 'new_message') {
+        setToasts((prev) => [
+          { id: `${Date.now()}`, text: payload.message || 'New message received' },
+          ...prev,
+        ].slice(0, 3));
+        window.dispatchEvent(new Event('counts:refresh'));
+      }
+    });
+
+    socket.on('counts:refresh', () => {
+      window.dispatchEvent(new Event('counts:refresh'));
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [profile?.id, selectedConversation?._id, showArchived]);
+
+  useEffect(() => {
+    const init = async () => {
+      if (!myId) return;
+      setLoading(true);
+      await loadConversations();
+      const allUsers = await apiRequest<ChatUser[]>('/auth/users');
+      const allowedRoles = profile?.role === 'recruiter' ? ['job_seeker'] : ['recruiter'];
+      setUsers(allUsers.filter((user) => user._id !== myId && allowedRoles.includes(user.role)));
+      setLoading(false);
+    };
+
+    init();
+  }, [myId, profile?.role, showArchived]);
+
+  useEffect(() => {
+    if (!selectedConversation || !socketRef.current) return;
+    socketRef.current.emit('join:conversation', selectedConversation._id);
+    loadMessages(selectedConversation._id);
+
+    return () => {
+      socketRef.current?.emit('leave:conversation', selectedConversation._id);
+    };
+  }, [selectedConversation?._id]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+  }, [messages]);
+
+  const sendMessage = async () => {
+    if (!text.trim() || !selectedConversation || !myId) return;
+    if (selectedConversation.blockedBy) return;
+    const content = text.trim();
+    setText('');
+    await apiRequest(`/messages/conversations/${selectedConversation._id}`, {
+      method: 'POST',
+      body: {
+        senderId: myId,
+        content,
+        messageType: 'text',
+      },
+    });
+  };
+
+  const startConversation = async (user: ChatUser) => {
+    if (!myId) return;
+    const conversation = await apiRequest<Conversation>('/messages/conversations', {
+      method: 'POST',
+      body: {
+        participantOne: myId,
+        participantTwo: user._id,
+      },
+    });
+    setShowUserPicker(false);
+    await loadConversations();
+    setSelectedConversation(conversation);
+  };
+
+  const blockedById = selectedConversation?.blockedBy
+    ? (typeof selectedConversation.blockedBy === 'string' ? selectedConversation.blockedBy : selectedConversation.blockedBy._id)
+    : null;
+  const isBlocked = !!blockedById;
+  const blockedByMe = blockedById === myId;
+  const archivedByMe = !!(selectedConversation && myId && (selectedConversation.archivedBy || []).includes(myId));
+  const isOtherUserOnline = selectedConversation
+    ? onlineUserIds.includes(getOtherUser(selectedConversation)?._id || '')
+    : false;
+
+  const toggleBlockConversation = async () => {
+    if (!selectedConversation || !myId || actionLoading) return;
+    if (isBlocked && !blockedByMe) return;
+
+    setActionLoading('block');
+    try {
+      const updated = await apiRequest<Conversation>(`/messages/conversations/${selectedConversation._id}/block`, {
+        method: 'PATCH',
+        body: { userId: myId, blocked: blockedByMe ? false : true },
+      });
+      setSelectedConversation(updated);
+      setConversations((prev) => prev.map((conversation) => (
+        conversation._id === updated._id ? updated : conversation
+      )));
+      setToasts((prev) => [
+        { id: `${Date.now()}`, text: blockedByMe ? 'Conversation unblocked' : 'Conversation blocked' },
+        ...prev,
+      ].slice(0, 3));
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const toggleArchiveConversation = async () => {
+    if (!selectedConversation || !myId || actionLoading) return;
+    setActionLoading('archive');
+
+    try {
+      await apiRequest<Conversation>(`/messages/conversations/${selectedConversation._id}/archive`, {
+        method: 'PATCH',
+        body: { userId: myId, archived: !archivedByMe },
+      });
+
+      setToasts((prev) => [
+        { id: `${Date.now()}`, text: archivedByMe ? 'Conversation moved to active' : 'Conversation archived' },
+        ...prev,
+      ].slice(0, 3));
+
+      setSelectedConversation(null);
+      setMessages([]);
+      await loadConversations();
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const deleteConversation = async () => {
+    if (!selectedConversation || !myId || actionLoading) return;
+    const confirmed = window.confirm('Delete this conversation permanently? This cannot be undone.');
+    if (!confirmed) return;
+
+    setActionLoading('delete');
+    try {
+      const targetId = selectedConversation._id;
+      await apiRequest(`/messages/conversations/${targetId}`, {
+        method: 'DELETE',
+        body: { userId: myId },
+      });
+      setConversations((prev) => prev.filter((conversation) => conversation._id !== targetId));
+      setSelectedConversation(null);
+      setMessages([]);
+      setToasts((prev) => [
+        { id: `${Date.now()}`, text: 'Conversation deleted' },
+        ...prev,
+      ].slice(0, 3));
+    } finally {
+      setActionLoading(null);
+    }
+  };
 
   if (loading) {
-    return (
-      <div className="h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-blue-50">
-        <div className="text-center">
-          <Loader2 className="w-10 h-10 animate-spin text-blue-500 mx-auto" />
-          <p className="mt-4 text-slate-600">Loading messages...</p>
-        </div>
-      </div>
-    );
+    return <div className="min-h-screen p-6">Loading messages...</div>;
   }
 
   return (
-    <div className="h-[calc(100vh-64px)] flex bg-gradient-to-br from-slate-50 to-white">
-      {/* Conversations List */}
-      <div className={`w-full lg:w-96 bg-white border-r border-slate-100 flex flex-col ${selectedConversation ? 'hidden lg:flex' : ''}`}>
-        <div className="p-6 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-2xl font-bold text-slate-900">Messages</h2>
-            <button className="p-2.5 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-100 transition-colors">
-              <Plus className="w-5 h-5" />
+    <div className="min-h-screen bg-slate-100 px-3 pb-4 pt-4 lg:px-6 lg:pb-6 lg:pt-6">
+      <div className="fixed right-4 top-20 z-50 space-y-2">
+        {toasts.map((toast) => (
+          <div key={toast.id} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 shadow">
+            <p className="text-sm text-slate-700">{toast.text}</p>
+            <button
+              onClick={() => setToasts((prev) => prev.filter((t) => t.id !== toast.id))}
+              className="text-slate-400 hover:text-slate-600"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
-          <div className="relative">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search conversations..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-12 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
-            />
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto">
-          {filteredConversations.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full p-6 text-center">
-              <div className="w-20 h-20 bg-slate-100 rounded-full flex items-center justify-center mb-4">
-                <Send className="w-8 h-8 text-slate-400" />
-              </div>
-              <p className="text-slate-600 font-medium">No conversations yet</p>
-              <p className="text-sm text-slate-400 mt-1">Start by messaging a recruiter</p>
-            </div>
-          ) : (
-            filteredConversations.map((conv) => (
-              <button
-                key={conv.id}
-                onClick={() => setSelectedConversation(conv)}
-                className={`w-full flex items-center gap-4 p-4 hover:bg-slate-50 transition-all ${selectedConversation?.id === conv.id ? 'bg-blue-50 border-r-4 border-blue-500' : ''}`}
-              >
-                <div className="relative">
-                  <img
-                    src={getAvatarUrl(conv.other_user?.full_name, conv.other_user?.avatar_url)}
-                    alt={conv.other_user?.full_name || 'User'}
-                    className="w-14 h-14 rounded-2xl object-cover"
-                  />
-                  {conv.other_user?.is_online && (
-                    <div className="absolute -bottom-1 -right-1 w-4 h-4 bg-emerald-500 border-2 border-white rounded-full" />
-                  )}
-                </div>
-                <div className="flex-1 text-left min-w-0">
-                  <div className="flex items-center justify-between">
-                    <p className="font-semibold text-slate-900 truncate">{conv.other_user?.full_name}</p>
-                    <span className="text-xs text-slate-400">
-                      {conv.last_message_at && formatDistanceToNow(new Date(conv.last_message_at), { addSuffix: false })}
-                    </span>
-                  </div>
-                  <p className="text-sm text-slate-500 truncate mt-0.5">{conv.last_message?.content || 'Start a conversation'}</p>
-                </div>
-              </button>
-            ))
-          )}
-        </div>
+        ))}
       </div>
 
-      {/* Chat Area */}
-      {selectedConversation ? (
-        <div className="flex-1 flex flex-col bg-gradient-to-br from-slate-50 to-white">
-          {/* Chat Header */}
-          <div className="bg-white border-b border-slate-100 p-4 flex items-center justify-between shadow-sm">
-            <div className="flex items-center gap-3">
-              <button onClick={() => setSelectedConversation(null)} className="lg:hidden p-2 hover:bg-slate-100 rounded-xl">
-                <ChevronLeft className="w-5 h-5" />
-              </button>
+      <div className="mx-auto h-[calc(100vh-10.5rem)] max-w-7xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_12px_30px_rgba(15,23,42,0.08)] lg:h-[calc(100vh-9.5rem)]">
+        <div className="grid h-full lg:grid-cols-[360px_1fr]">
+          <aside className="border-r border-slate-200 bg-white">
+            <div className="border-b border-slate-200 bg-slate-50 px-4 py-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-lg font-bold text-slate-900">Chats</h2>
+                <button onClick={() => setShowUserPicker((v) => !v)} className="rounded-full bg-slate-900 px-3.5 py-1.5 text-sm font-medium text-white shadow-sm transition hover:bg-slate-800">New Chat</button>
+              </div>
               <div className="relative">
-                <img
-                  src={getAvatarUrl(selectedConversation.other_user?.full_name, selectedConversation.other_user?.avatar_url)}
-                  alt={selectedConversation.other_user?.full_name || 'User'}
-                  className="w-12 h-12 rounded-2xl object-cover"
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search people"
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-slate-400"
                 />
-                {selectedConversation.other_user?.is_online && (
-                  <div className="absolute -bottom-1 -right-1 w-4 h-4 bg-emerald-500 border-2 border-white rounded-full" />
-                )}
               </div>
-              <div>
-                <p className="font-bold text-slate-900">{selectedConversation.other_user?.full_name}</p>
-                <p className="text-xs">
-                  {typing ? <span className="text-blue-500 font-medium">typing...</span> :
-                   selectedConversation.other_user?.is_online ? <span className="text-emerald-600">Online</span> :
-                   selectedConversation.other_user?.last_seen ? <span className="text-slate-400">Last seen {formatDistanceToNow(new Date(selectedConversation.other_user.last_seen), { addSuffix: true })}</span> :
-                   <span className="text-slate-400">Offline</span>}
-                </p>
+              <div className="mt-3 inline-flex rounded-full border border-slate-200 bg-white p-1 text-xs font-medium">
+                <button onClick={() => setShowArchived(false)} className={`rounded-full px-3 py-1 ${!showArchived ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>Active</button>
+                <button onClick={() => setShowArchived(true)} className={`rounded-full px-3 py-1 ${showArchived ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>Archived</button>
               </div>
+              {showUserPicker && (
+                <div className="mt-3 max-h-44 overflow-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+                  {users.map((user) => (
+                    <button key={user._id} onClick={() => startConversation(user)} className="w-full px-3 py-2 text-left text-sm hover:bg-slate-50">
+                      {user.fullName} <span className="text-slate-400">({user.role.replace('_', ' ')})</span>
+                    </button>
+                  ))}
+                  {users.length === 0 && <p className="px-3 py-2 text-sm text-slate-500">No users available</p>}
+                </div>
+              )}
             </div>
-            <div className="flex items-center gap-1">
-              <button onClick={requestVideoCall} className="p-2.5 hover:bg-slate-100 rounded-xl transition-colors" title="Phone Call"><Phone className="w-5 h-5 text-slate-600" /></button>
-              <button onClick={requestVideoCall} className="p-2.5 hover:bg-slate-100 rounded-xl transition-colors" title="Video Call"><Video className="w-5 h-5 text-slate-600" /></button>
-              <button onClick={() => setShowScheduleModal(true)} className="p-2.5 hover:bg-slate-100 rounded-xl transition-colors" title="Schedule Interview"><Calendar className="w-5 h-5 text-slate-600" /></button>
-              <button className="p-2.5 hover:bg-slate-100 rounded-xl transition-colors"><MoreVertical className="w-5 h-5 text-slate-600" /></button>
-            </div>
-          </div>
 
-          {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-[url('data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 80 80%22 width=%2280%22 height=%2280%22><circle cx=%2240%22 cy=%2240%22 r=%221%22 fill=%22%23cbd5e1%22/></svg>')] bg-repeat bg-center">
-            {messages.map((msg) => {
-              const isOwn = msg.sender_id === profile?.id;
-              const showCheck = isOwn ? msg.is_read ? <CheckCheck className="w-4 h-4 text-blue-400" /> : <Check className="w-4 h-4 text-slate-400" /> : null;
-              return (
-                <div key={msg.id} className={`flex ${isOwn ? 'justify-end' : 'justify-start'} group`}>
-                  <div className={`relative max-w-xs lg:max-w-md ${isOwn ? 'order-1' : 'order-0'}`}>
-                    {!isOwn && <img src={getAvatarUrl(selectedConversation.other_user?.full_name, selectedConversation.other_user?.avatar_url)} className="w-8 h-8 rounded-full object-cover mr-2 absolute -left-10 top-0.5" alt="" />}
-                    <div className={`px-5 py-3 ${isOwn ? 'bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-3xl rounded-br-md shadow-lg shadow-blue-500/20' : 'bg-white text-slate-900 rounded-3xl rounded-bl-md shadow-sm border border-slate-100'}`}>
-                      {msg.message_type === 'image' && msg.file_url && <img src={msg.file_url} alt="Shared" className="rounded-2xl max-w-full mb-2 max-h-64 object-cover" />}
-                      {msg.message_type === 'file' && msg.file_url && <a href={msg.file_url} target="_blank" rel="noopener noreferrer" className={`flex items-center gap-2 mb-2 underline ${isOwn ? 'text-blue-100' : 'text-blue-600'}`}><FileText className="w-4 h-4" />{msg.content}</a>}
-                      {msg.message_type === 'text' && <p className="text-sm leading-relaxed">{msg.content}</p>}
-                      {msg.message_type === 'voice' && <div className="flex items-center gap-3 py-1"><Play className="w-4 h-4" /><div className="flex-1 h-2 bg-white/30 rounded-full"><div className="w-2/3 h-full bg-white rounded-full" /></div></div>}
-                      <p className={`text-xs mt-1.5 flex items-center gap-1 ${isOwn ? 'text-blue-100 justify-end' : 'text-slate-400'}`}>{format(new Date(msg.created_at), 'HH:mm')}{showCheck}</p>
+            <div className="h-[calc(100%-138px)] overflow-y-auto px-2 py-2">
+              {filteredConversations.length === 0 ? (
+                <div className="p-6 text-center text-sm text-slate-500">{showArchived ? 'No archived conversations' : 'No conversations yet'}</div>
+              ) : (
+                filteredConversations.map((conversation) => {
+                  const other = getOtherUser(conversation);
+                  const isOnline = !!other?._id && onlineUserIds.includes(other._id);
+                  return (
+                    <button
+                      key={conversation._id}
+                      onClick={() => setSelectedConversation(conversation)}
+                      className={`mb-2 w-full rounded-2xl border px-4 py-3 text-left transition-all ${selectedConversation?._id === conversation._id ? 'border-slate-900 bg-slate-900 text-white shadow-sm' : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex items-center gap-3">
+                          <div className={`grid h-10 w-10 place-items-center rounded-full text-xs font-bold ${selectedConversation?._id === conversation._id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'}`}>
+                            {initials(other?.fullName)}
+                          </div>
+                          <p className={`truncate font-medium ${selectedConversation?._id === conversation._id ? 'text-white' : 'text-slate-900'}`}>{other?.fullName || 'User'}</p>
+                        </div>
+                        <span className={`text-xs ${selectedConversation?._id === conversation._id ? 'text-slate-300' : 'text-slate-400'}`}>{new Date(conversation.lastMessageAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-2">
+                        <span className={`h-2 w-2 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                        <p className={`text-xs ${selectedConversation?._id === conversation._id ? 'text-slate-300' : 'text-slate-500'}`}>{isOnline ? 'Online' : 'Offline'} · {other?.role?.replace('_', ' ')}</p>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+
+          <section className="flex flex-col bg-slate-50">
+            {selectedConversation ? (
+              <>
+                <header className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
+                  <div className="min-w-0 flex items-center gap-3">
+                    <div className="grid h-11 w-11 place-items-center rounded-full bg-slate-100 text-sm font-bold text-slate-700">
+                      {initials(getOtherUser(selectedConversation)?.fullName)}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900">{getOtherUser(selectedConversation)?.fullName}</p>
+                      <p className="truncate text-xs text-slate-500">
+                        {onlineUserIds.includes(getOtherUser(selectedConversation)?._id || '') ? 'Online' : 'Offline'} · {getOtherUser(selectedConversation)?.email}
+                      </p>
                     </div>
                   </div>
-                </div>
-              );
-            })}
-            {typing && (
-              <div className="flex justify-start">
-                <div className="bg-white px-5 py-3 rounded-2xl shadow-sm border border-slate-100">
-                  <div className="flex gap-1">
-                    <span className="w-2.5 h-2.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                    <span className="w-2.5 h-2.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                    <span className="w-2.5 h-2.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={toggleBlockConversation}
+                      disabled={actionLoading !== null || (isBlocked && !blockedByMe)}
+                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${blockedByMe ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200' : 'bg-amber-100 text-amber-700 hover:bg-amber-200'} disabled:cursor-not-allowed disabled:opacity-60`}
+                    >
+                      <ShieldBan className="h-3.5 w-3.5" />
+                      {isBlocked && !blockedByMe ? 'Blocked' : blockedByMe ? 'Unblock' : 'Block'}
+                    </button>
+                    <button
+                      onClick={toggleArchiveConversation}
+                      disabled={actionLoading !== null}
+                      className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-60"
+                    >
+                      <ArchiveRestore className="h-3.5 w-3.5" />
+                      {archivedByMe ? 'Unarchive' : 'Archive'}
+                    </button>
+                    <button
+                      onClick={deleteConversation}
+                      disabled={actionLoading !== null}
+                      className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-200 disabled:opacity-60"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Delete
+                    </button>
                   </div>
+                </header>
+
+                {isBlocked && (
+                  <div className="border-b border-amber-200 bg-amber-50 px-5 py-2 text-xs text-amber-800">
+                    {blockedByMe ? 'You blocked this conversation. Unblock to send messages.' : 'This conversation is blocked by the other user.'}
+                  </div>
+                )}
+
+                <div className="flex-1 overflow-y-auto bg-slate-100/80 p-4 lg:p-5">
+                  {messages.length === 0 ? (
+                    <div className="grid h-full place-items-center">
+                      <div className="rounded-2xl border border-slate-200 bg-white px-8 py-7 text-center shadow-sm">
+                        <p className="text-base font-semibold text-slate-800">No messages yet</p>
+                        <p className="mt-1 text-sm text-slate-500">Start the conversation with a quick intro.</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col">
+                      <div className="mt-auto space-y-2 pb-2">
+                      {messages.map((message) => {
+                        const senderId = typeof message.senderId === 'string' ? message.senderId : message.senderId?._id;
+                        const isMine = senderId === myId;
+                        return (
+                          <div key={message._id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
+                            <div className={`max-w-[75%] rounded-2xl px-3.5 py-2.5 text-sm shadow-sm ring-1 ${isMine ? 'rounded-br-md bg-slate-900 text-white ring-slate-800/50' : 'rounded-bl-md bg-white text-slate-900 ring-slate-200'}`}>
+                              <p>{message.content}</p>
+                              <p className={`mt-1 inline-flex w-full items-center justify-end gap-1 text-[10px] ${isMine ? 'text-slate-300' : 'text-slate-500'}`}>
+                                {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                {isMine && (message.isRead
+                                  ? <CheckCheck className={`h-3 w-3 ${isOtherUserOnline ? 'text-sky-300' : 'text-slate-400'}`} />
+                                  : <Check className="h-3 w-3 text-slate-400" />)}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      </div>
+                      <div ref={endRef} />
+                    </div>
+                  )}
+                </div>
+
+                <footer className="border-t border-slate-200 bg-white p-3">
+                  <div className="flex gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm">
+                    <input
+                      value={text}
+                      onChange={(e) => setText(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
+                      className="flex-1 rounded-xl border border-transparent bg-transparent px-4 py-2 text-sm outline-none focus:border-slate-200 disabled:cursor-not-allowed disabled:bg-slate-100"
+                      placeholder={isBlocked ? 'Messaging disabled because this chat is blocked' : 'Type a message'}
+                      disabled={isBlocked}
+                    />
+                    <button
+                      onClick={sendMessage}
+                      disabled={isBlocked}
+                      className="rounded-xl bg-slate-900 p-2.5 text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+                    >
+                      <Send className="w-4 h-4" />
+                    </button>
+                  </div>
+                </footer>
+              </>
+            ) : (
+              <div className="flex h-full items-center justify-center text-slate-500">
+                <div className="text-center">
+                  <MessageSquare className="mx-auto mb-3 h-12 w-12 text-slate-300" />
+                  <p>{showArchived ? 'Select an archived chat' : 'Select a conversation to start chatting'}</p>
                 </div>
               </div>
             )}
-            <div ref={messagesEndRef} />
-          </div>
-
-          {/* Message Input */}
-          <div className="bg-white border-t border-slate-100 p-4">
-            <div className="flex items-end gap-2">
-              <button onClick={() => fileInputRef.current?.click()} className="p-3 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"><Paperclip className="w-5 h-5" /></button>
-              <input ref={fileInputRef} type="file" onChange={(e) => handleFileUpload(e, 'file')} className="hidden" />
-              <label className="p-3 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer transition-colors"><Image className="w-5 h-5" /><input type="file" accept="image/*" onChange={(e) => handleFileUpload(e, 'image')} className="hidden" /></label>
-              <div className="relative flex-1">
-                <input
-                  type="text"
-                  value={newMessage}
-                  onChange={(e) => { setNewMessage(e.target.value); showTyping(); }}
-                  onKeyPress={(e) => e.key === 'Enter' && sendMessage()}
-                  placeholder="Type a message..."
-                  className="w-full pl-5 pr-12 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
-                />
-                <button onClick={() => setShowEmojis(!showEmojis)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"><Smile className="w-5 h-5" /></button>
-                {showEmojis && (
-                  <div className="absolute bottom-full right-0 mb-2 bg-white rounded-2xl shadow-xl border border-slate-100 p-3 grid grid-cols-8 gap-1 animate-scale-in">
-                    {EMOJIS.map((emoji) => (
-                      <button key={emoji} onClick={() => { setNewMessage(newMessage + emoji); setShowEmojis(false); }} className="w-10 h-10 hover:bg-slate-100 rounded-lg text-lg">{emoji}</button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              {newMessage.trim() ? (
-                <button onClick={sendMessage} disabled={sending} className="p-3.5 bg-gradient-to-r from-blue-500 to-blue-600 text-white rounded-2xl hover:from-blue-600 hover:to-blue-700 disabled:opacity-50 transition-all shadow-lg shadow-blue-500/25">
-                  {sending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
-                </button>
-              ) : (
-                <button
-                  onClick={isRecording ? () => setIsRecording(false) : () => setIsRecording(true)}
-                  className={`p-3.5 rounded-2xl transition-all ${isRecording ? 'bg-red-500 text-white animate-pulse' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
-                >
-                  {isRecording ? <Square className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
-                </button>
-              )}
-            </div>
-          </div>
+          </section>
         </div>
-      ) : (
-        <div className="hidden lg:flex flex-1 items-center justify-center bg-gradient-to-br from-slate-50 to-white">
-          <div className="text-center">
-            <div className="w-24 h-24 bg-gradient-to-br from-blue-100 to-blue-200 rounded-full flex items-center justify-center mx-auto mb-6">
-              <Send className="w-10 h-10 text-blue-500" />
-            </div>
-            <h3 className="text-xl font-bold text-slate-900 mb-2">Your Messages</h3>
-            <p className="text-slate-500 max-w-sm">Select a conversation from the sidebar to start chatting with recruiters</p>
-          </div>
-        </div>
-      )}
-
-      {/* Schedule Interview Modal */}
-      {showScheduleModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-md p-8 shadow-2xl animate-scale-in">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-bold text-slate-900">Schedule Interview</h2>
-              <button onClick={() => setShowScheduleModal(false)} className="p-2 hover:bg-slate-100 rounded-xl"><X className="w-5 h-5" /></button>
-            </div>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2">Date & Time</label>
-                <input type="datetime-local" className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:outline-none" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2">Interview Type</label>
-                <div className="grid grid-cols-3 gap-2">
-                  <button className="py-3 px-3 bg-blue-50 border-2 border-blue-500 text-blue-700 rounded-xl text-sm font-medium flex items-center justify-center gap-1"><Video className="w-4 h-4" /> Video</button>
-                  <button className="py-3 px-3 bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-sm flex items-center justify-center gap-1">Phone</button>
-                  <button className="py-3 px-3 bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-sm">On-site</button>
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2">Notes (Optional)</label>
-                <textarea placeholder="Add any notes for the candidate..." rows={3} className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:outline-none resize-none" />
-              </div>
-            </div>
-            <div className="flex gap-3 mt-6">
-              <button onClick={() => setShowScheduleModal(false)} className="flex-1 py-3 border border-slate-200 text-slate-700 rounded-xl font-medium hover:bg-slate-50 transition-colors">Cancel</button>
-              <button onClick={() => setShowScheduleModal(false)} className="flex-1 py-3 bg-blue-500 text-white rounded-xl font-medium hover:bg-blue-600 transition-colors">Send Invitation</button>
-            </div>
-          </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 }

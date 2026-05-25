@@ -1,134 +1,262 @@
-# Job Application Platform
+# TalentDesk Frontend
 
-A modern web application for job listings, applications, and recruitment management. Built with React, TypeScript, and Supabase.
+Frontend application for **TalentDesk**, a role-based hiring platform where job seekers, recruiters, and admins collaborate through hiring workflows.
 
-## Features
+This document is designed for developers, reviewers, and QA testers who need to understand the frontend quickly, run it locally, and validate major product flows.
 
-- **User Authentication**: Secure login and signup with Supabase
-- **Job Listings**: Browse and search available job postings
-- **Job Applications**: Submit applications to job listings
-- **Job Posting**: Create and manage job postings (recruiters)
-- **User Dashboard**: Personalized dashboard for job seekers
-- **Admin Dashboard**: Administrative controls and oversight
-- **Recruiter Dashboard**: Dashboard for managing job postings and applications
-- **Messaging**: Direct communication between users
-- **Notifications**: Real-time notifications for important updates
-- **User Profiles**: Customizable user profiles
-- **AI Assistant**: AI-powered assistance (Supabase Edge Functions)
+## Table of Contents
+1. [Product Overview](#product-overview)
+2. [Who Uses the App](#who-uses-the-app)
+3. [Core Frontend Capabilities](#core-frontend-capabilities)
+4. [Tech Stack and Architecture](#tech-stack-and-architecture)
+5. [Project Structure](#project-structure)
+6. [Route Access Matrix](#route-access-matrix)
+7. [Local Setup](#local-setup)
+8. [Environment Configuration](#environment-configuration)
+9. [Development Scripts](#development-scripts)
+10. [Functional Walkthrough (E2E)](#functional-walkthrough-e2e)
+11. [Troubleshooting Guide](#troubleshooting-guide)
+12. [Security and Best Practices](#security-and-best-practices)
+13. [Future Improvements](#future-improvements)
 
-## Tech Stack
+## Product Overview
+TalentDesk is a role-aware job portal frontend that supports:
+- Authentication and session handling
+- Job discovery and application flow
+- Recruiter-side job and applicant management
+- Profile and resume handling
+- Real-time messaging and notifications
 
-- **Frontend**: 
-  - React 18
-  - TypeScript
-  - Vite
-  - Tailwind CSS
-  - PostCSS
-  
-- **Backend**: 
-  - Supabase (PostgreSQL)
-  - Supabase Edge Functions
+The UI is structured around route-level workspaces and context-based session state, so each user role sees only the tools relevant to them.
 
-- **Development Tools**:
-  - ESLint
-  - Vite
+## Who Uses the App
 
-## Installation
+### Job Seeker
+Primary actions available to candidates:
+- Register, login, logout
+- Create and edit profile
+- Upload resume
+- Browse and filter jobs
+- Open detailed job pages
+- Apply with resume and optional cover letter
+- Track application progress/status
+- Chat with recruiters
+- Archive, block, unblock, or delete conversations
 
-### Prerequisites
-- Node.js (v18 or higher)
-- npm or yarn
+### Recruiter
+Primary actions available to hiring teams:
+- Register, login, logout
+- Manage company profile
+- Create, edit, draft, close, and delete job postings
+- Provide required contact and address information while posting jobs
+- Review applicant pipeline and candidate context
+- Open candidate details (bio, skills, cover letter, resume)
+- Update application status
+- Message candidates
 
-### Setup
+### Admin
+Primary actions available to platform administrators:
+- Access admin-only route space
+- Open dashboard/oversight pages
+- Perform administrative monitoring and control actions
 
-1. **Clone the repository**
-   ```bash
-   git clone <repository-url>
-   cd project
-   ```
+## Core Frontend Capabilities
 
-2. **Install dependencies**
-   ```bash
-   npm install
-   ```
+### 1) Authentication and Access Control
+- Public routes are available without login
+- Protected routes require an authenticated session
+- Role-aware guards protect recruiter and admin route groups
+- Layout/navigation adapts by role
 
-3. **Environment Variables**
-   Create a `.env.local` file in the root directory with your Supabase credentials:
-   ```
-   VITE_SUPABASE_URL=your_supabase_url
-   VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
-   ```
+### 2) Recruiter Job Posting Validation
+When creating a job, recruiter flow enforces key required fields, including:
+- Title
+- Description
+- Company
+- Contact email
+- Contact phone
+- Full address
+- Immediate joiner preference
+- Experience and other core metadata
 
-4. **Database Setup**
-   The project includes Supabase migrations. Apply them to your Supabase project:
-   ```bash
-   supabase migration up
-   ```
+This keeps job records actionable and helps candidates make informed decisions before applying.
 
-## Running the Project
+### 3) Candidate Application Flow
+- Candidate opens job detail page
+- Candidate submits application
+- Resume can be uploaded inline
+- Cover letter is optional
+- Recruiter can review complete applicant context in one place
 
-### Development Mode
+### 4) Real-Time Messaging
+- Socket.IO-powered chat experience
+- Online/offline presence awareness
+- Conversation state controls (archive/unarchive)
+- Safety controls (block/unblock)
+- Permanent delete support for conversations
+
+### 5) Profile and Resume Management
+- Editable profile sections for candidate identity and experience
+- Summary/read mode and edit mode patterns
+- Resume upload/update support
+- Save and delete actions for profile data
+
+## Tech Stack and Architecture
+
+### Stack
+- React 18
+- TypeScript
+- Vite
+- Tailwind CSS
+- React Router
+- Socket.IO Client
+
+### Architectural Layers
+- `src/context/AuthContext.tsx`
+  - Session lifecycle
+  - User/profile state
+  - Auth-related actions
+- `src/lib/api.ts`
+  - Shared request utility for backend communication
+  - Centralized API base usage and request formatting
+- `src/lib/mappers.ts`
+  - Mapping backend payloads into frontend-friendly models
+- `src/pages/*`
+  - Route-based feature pages
+- `src/components/Layout.tsx`
+  - App shell and role-driven navigation
+
+## Project Structure
+```txt
+project/
+  src/
+    components/
+    context/
+    lib/
+    pages/
+    App.tsx
+  .env.example
+  package.json
+```
+
+## Route Access Matrix
+
+### Public Routes
+- `/login`
+- `/signup`
+
+### Protected Routes (All Authenticated Users)
+- `/dashboard`
+- `/jobs`
+- `/jobs/:id`
+- `/applications`
+- `/messages`
+- `/notifications`
+- `/profile`
+
+### Recruiter Routes
+- `/my-jobs`
+- `/post-job`
+- `/applicants`
+- `/company`
+- `/analytics`
+
+### Admin Routes
+- `/admin/*`
+
+## Local Setup
+
+### 1) Install dependencies
+```bash
+npm install
+```
+
+### 2) Create local environment file
+```bash
+cp .env.example .env
+```
+
+### 3) Configure environment variables
+```env
+VITE_API_BASE_URL=http://localhost:5000/api
+```
+
+### 4) Start development server
 ```bash
 npm run dev
 ```
-The application will be available at `http://localhost:5173`
 
-### Build for Production
+Frontend runs at:
+- `http://localhost:5173`
+
+## Environment Configuration
+
+### Required Variable
+- `VITE_API_BASE_URL`
+  - Points frontend requests to backend API base path
+  - Example: `http://localhost:5000/api`
+
+### Notes
+- Keep different values for local, staging, and production
+- Do not hardcode API URLs in components
+- Prefer reading all endpoint roots from env-based config
+
+## Development Scripts
+
 ```bash
-npm run build
+npm run dev        # start local dev server
+npm run build      # production build
+npm run preview    # preview built app
+npm run lint       # lint checks
+npm run typecheck  # TypeScript validation
 ```
 
-### Preview Production Build
-```bash
-npm run preview
-```
+## Functional Walkthrough (E2E)
+Use this flow for HR demos, reviewer validation, or QA smoke testing.
 
-### Linting
-```bash
-npm run lint
-```
+1. Recruiter signs up and logs in.
+2. Recruiter saves company profile.
+3. Recruiter posts a job with all mandatory contact fields and immediate-joiner option.
+4. Job seeker signs up and logs in.
+5. Job seeker updates profile and uploads resume.
+6. Job seeker applies to the recruiter’s job.
+7. Recruiter opens Applicants and verifies candidate profile, cover letter, and resume access.
+8. Recruiter updates application status.
+9. Recruiter and job seeker test messaging, plus block/archive/unarchive/delete conversation behavior.
 
-## Project Structure
+## Troubleshooting Guide
 
-```
-src/
-├── components/        # Reusable React components
-├── context/           # React Context for state management
-├── lib/              # Utility functions and library setup
-├── pages/            # Page components
-└── App.tsx          # Main App component
+### API requests failing
+- Confirm backend service is running
+- Verify `VITE_API_BASE_URL` in `.env`
+- Check browser network tab for status codes and endpoint paths
 
-supabase/
-├── functions/        # Supabase Edge Functions
-└── migrations/       # Database migrations
-```
+### Real-time chat not updating
+- Confirm backend socket server is running
+- Check socket namespace/path alignment between frontend and backend
+- Verify auth/session token is valid during socket connection
 
-## Key Pages
+### Resume upload issues
+- Verify authenticated state at upload time
+- Confirm backend upload directory and permissions
+- Check file size/type constraints in frontend and backend
 
-- **LoginPage**: User authentication
-- **SignupPage**: New user registration
-- **DashboardPage**: Main user dashboard
-- **JobsPage**: Browse job listings
-- **JobDetailPage**: View job details and apply
-- **PostJobPage**: Create new job posting
-- **ProfilePage**: Manage user profile
-- **AdminDashboardPage**: Administrative controls
-- **RecruiterDashboardPage**: Recruiter management interface
-- **ApplicationsPage**: View job applications
-- **MessagesPage**: User messaging
-- **NotificationsPage**: View notifications
+### Route access issues
+- Verify logged-in user role payload
+- Confirm route guards are role-aware and session is initialized before redirect logic
 
-## Contributing
+## Security and Best Practices
+- Never commit `.env` files
+- Never expose backend secrets in frontend code
+- Use least-privilege route access by role
+- Validate required recruiter posting fields before submission
+- Prefer environment-specific API configs for non-local deployments
 
-1. Create a feature branch (`git checkout -b feature/AmazingFeature`)
-2. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-3. Push to the branch (`git push origin feature/AmazingFeature`)
-4. Open a Pull Request
+## Future Improvements
+- Add route-level loading and error boundary patterns for better resilience
+- Add integration tests for role-based route guards and apply flow
+- Add centralized form validation schema for consistency across pages
+- Add user-facing audit trail/history for key actions (apply, status updates, messaging events)
 
-## License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## Support
-
-For support, please open an issue on the repository or contact the development team.
+---
+If you are onboarding a new contributor, ask them to run the E2E walkthrough above after setup. It is the fastest way to validate that auth, jobs, applications, profile, and messaging are all wired correctly.

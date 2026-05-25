@@ -1,14 +1,3 @@
-import { createClient } from '@supabase/supabase-js';
-
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-
-if (!supabaseUrl || !supabaseAnonKey) {
-  throw new Error('Missing Supabase environment variables');
-}
-
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
-
 export type Json =
   | string
   | number
@@ -31,6 +20,7 @@ export type Profile = {
   github_url: string | null;
   portfolio_url: string | null;
   skills: string[];
+  achievements?: string[];
   experience: Json[];
   education: Json[];
   languages: string[];
@@ -79,6 +69,10 @@ export type Job = {
   benefits: Json[];
   skills: string[];
   location: string | null;
+  address: string | null;
+  contact_email: string | null;
+  contact_phone: string | null;
+  immediate_joiner: boolean;
   salary_min: number | null;
   salary_max: number | null;
   salary_currency: string;
@@ -153,63 +147,4 @@ export type Notification = {
   data: Json;
   is_read: boolean;
   created_at: string;
-};
-
-export type SavedJob = {
-  id: string;
-  user_id: string;
-  job_id: string;
-  job?: Job;
-  created_at: string;
-};
-
-export type Interview = {
-  id: string;
-  application_id: string;
-  job_id: string;
-  candidate_id: string;
-  recruiter_id: string;
-  scheduled_at: string;
-  duration_minutes: number;
-  type: 'phone' | 'video' | 'onsite' | 'technical';
-  location: string | null;
-  meeting_link: string | null;
-  notes: string | null;
-  status: 'scheduled' | 'completed' | 'cancelled' | 'rescheduled';
-  created_at: string;
-  updated_at: string;
-};
-
-export type SocialPost = {
-  id: string;
-  author_id: string;
-  author?: Profile;
-  company_id: string | null;
-  company?: Company;
-  content: string;
-  images: string[];
-  post_type: 'update' | 'announcement' | 'success_story' | 'discussion';
-  visibility: 'public' | 'followers';
-  likes_count: number;
-  comments_count: number;
-  created_at: string;
-  updated_at: string;
-  is_liked?: boolean;
-};
-
-export type PostComment = {
-  id: string;
-  post_id: string;
-  author_id: string;
-  author?: Profile;
-  content: string;
-  parent_id: string | null;
-  created_at: string;
-};
-
-export type ProfileView = {
-  id: string;
-  profile_id: string;
-  viewer_id: string | null;
-  viewed_at: string;
 };

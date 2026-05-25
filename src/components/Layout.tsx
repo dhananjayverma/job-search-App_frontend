@@ -1,6 +1,7 @@
-import { useState, ReactNode } from 'react';
+import { useState, ReactNode, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../lib/api';
 import {
   Home,
   Briefcase,
@@ -46,8 +47,60 @@ export default function Layout({ children }: LayoutProps) {
     return false;
   });
   const [showUserMenu, setShowUserMenu] = useState(false);
-  const [unreadNotifications] = useState(3);
-  const [unreadMessages] = useState(5);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [unreadMessages, setUnreadMessages] = useState(0);
+
+  const loadCounts = async () => {
+    if (!profile?.id) return;
+
+    try {
+      const notifications = await apiRequest<any[]>(
+        `/notifications?userId=${profile.id}&unread=true`
+      );
+      setUnreadNotifications(notifications.length);
+    } catch {
+      setUnreadNotifications(0);
+    }
+
+    try {
+      const conversations = await apiRequest<any[]>(
+        `/messages/conversations?userId=${profile.id}`
+      );
+
+      let unreadCount = 0;
+      await Promise.all(
+        conversations.map(async (conversation) => {
+          const messages = await apiRequest<any[]>(
+            `/messages/conversations/${conversation._id}`
+          );
+          unreadCount += messages.filter(
+            (message) =>
+              !message.isRead &&
+              ((typeof message.senderId === 'string' && message.senderId !== profile.id) ||
+                (typeof message.senderId === 'object' &&
+                  message.senderId?._id &&
+                  message.senderId._id !== profile.id))
+          ).length;
+        })
+      );
+      setUnreadMessages(unreadCount);
+    } catch {
+      setUnreadMessages(0);
+    }
+  };
+
+  useEffect(() => {
+    loadCounts();
+
+    const handleRefresh = () => {
+      loadCounts();
+    };
+    window.addEventListener('counts:refresh', handleRefresh);
+
+    return () => {
+      window.removeEventListener('counts:refresh', handleRefresh);
+    };
+  }, [profile?.id, location.pathname]);
 
   const toggleDarkMode = () => {
     setDarkMode(!darkMode);
@@ -98,7 +151,7 @@ export default function Layout({ children }: LayoutProps) {
   const displayName = profile?.full_name || profile?.email?.split('@')[0] || 'User';
 
   return (
-    <div className={`app-frame min-h-screen bg-[#f6f7f9] text-slate-900 ${darkMode ? 'dark' : ''}`}>
+    <div className={`app-frame min-h-screen bg-[#eef3f9] text-slate-900 ${darkMode ? 'dark' : ''}`}>
       {/* Mobile Header */}
       <header className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-white/95 dark:bg-slate-950/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 z-50 flex items-center justify-between px-4">
         <button
@@ -132,23 +185,23 @@ export default function Layout({ children }: LayoutProps) {
 
       {/* Sidebar */}
       <aside
-        className={`fixed top-0 left-0 h-full w-[248px] bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 z-40 transform transition-transform duration-200 lg:translate-x-0 ${
+        className={`fixed top-0 left-0 h-full w-[276px] bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 z-40 transform transition-transform duration-200 lg:translate-x-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="h-16 flex items-center px-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="h-16 flex items-center px-4 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-r from-teal-700 to-cyan-700">
           <Link to="/" className="flex min-w-0 items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-700 shadow-sm">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/20 shadow-sm">
               <Briefcase className="h-5 w-5 text-white" />
             </div>
             <div className="min-w-0">
-              <span className="block truncate text-base font-bold leading-5 text-slate-950 dark:text-white">TalentDesk</span>
-              <span className="block truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">Hiring workspace</span>
+              <span className="block truncate text-base font-bold leading-5 text-white">TalentDesk</span>
+              <span className="block truncate text-[11px] font-medium text-teal-100">Hiring workspace</span>
             </div>
           </Link>
         </div>
 
-        <div className="flex flex-col h-[calc(100vh-4rem)]">
+        <div className="flex flex-col h-[calc(100vh-4rem)] bg-gradient-to-b from-white to-slate-50 dark:from-slate-950 dark:to-slate-900">
           <div className="flex-1 overflow-y-auto py-4">
             {/* Search */}
             <div className="mb-5 px-3">
@@ -172,10 +225,10 @@ export default function Layout({ children }: LayoutProps) {
                     key={link.path}
                     to={link.path}
                     onClick={() => setSidebarOpen(false)}
-                    className={`flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors ${
+                    className={`flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-all ${
                       isActive
-                        ? 'bg-teal-700 text-white font-semibold shadow-sm dark:bg-teal-600'
-                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-950 dark:hover:bg-slate-900 dark:hover:text-white'
+                        ? 'bg-gradient-to-r from-teal-700 to-cyan-700 text-white font-semibold shadow-sm dark:from-teal-600 dark:to-cyan-600'
+                        : 'text-slate-600 dark:text-slate-400 hover:bg-white hover:text-slate-950 hover:shadow-sm dark:hover:bg-slate-900 dark:hover:text-white'
                     }`}
                   >
                     <Icon className="h-[18px] w-[18px] shrink-0" />
@@ -257,8 +310,8 @@ export default function Layout({ children }: LayoutProps) {
       </aside>
 
       {/* Main Content */}
-      <main className="pt-16 lg:ml-[248px] lg:pt-0 min-h-screen">
-        <div className="hidden h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 dark:border-slate-800 dark:bg-slate-950 lg:flex">
+      <main className="min-h-screen pt-16 lg:ml-[276px] lg:pt-0">
+        <div className="hidden h-[68px] items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-6 shadow-[0_1px_0_rgba(15,23,42,0.03)] backdrop-blur dark:border-slate-800 dark:bg-slate-950 lg:flex">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-teal-700 dark:text-teal-300">{roleLabel}</p>
             <p className="truncate text-sm text-slate-500 dark:text-slate-400">

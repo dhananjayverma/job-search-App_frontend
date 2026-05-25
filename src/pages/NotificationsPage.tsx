@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { supabase, Notification } from '../lib/supabase';
+import { Notification } from '../lib/types';
+import { apiRequest } from '../lib/api';
+import { mapBackendNotification } from '../lib/mappers';
 import {
   Bell,
   MessageSquare,
@@ -11,12 +13,9 @@ import {
   Star,
   Users,
   Heart,
-  Check,
   CheckCheck,
-  Settings,
-  Trash2,
 } from 'lucide-react';
-import { format, formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNow } from 'date-fns';
 
 export default function NotificationsPage() {
   const { profile } = useAuth();
@@ -27,7 +26,6 @@ export default function NotificationsPage() {
   useEffect(() => {
     if (profile) {
       fetchNotifications();
-      setupRealtime();
     }
   }, [profile, filter]);
 
@@ -35,46 +33,15 @@ export default function NotificationsPage() {
     if (!profile) return;
 
     setLoading(true);
-    let query = supabase
-      .from('notifications')
-      .select('*')
-      .eq('user_id', profile.id)
-      .order('created_at', { ascending: false });
-
-    if (filter === 'unread') {
-      query = query.eq('is_read', false);
-    }
-
-    const { data } = await query;
-    setNotifications((data as Notification[]) || []);
+    const params = new URLSearchParams({ userId: profile.id });
+    if (filter === 'unread') params.set('unread', 'true');
+    const data = await apiRequest<any[]>(`/notifications?${params.toString()}`);
+    setNotifications(data.map(mapBackendNotification));
     setLoading(false);
   };
 
-  const setupRealtime = () => {
-    if (!profile) return;
-
-    supabase
-      .channel('notifications')
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'notifications',
-          filter: `user_id=eq.${profile.id}`,
-        },
-        (payload) => {
-          setNotifications((prev) => [payload.new as Notification, ...prev]);
-        }
-      )
-      .subscribe();
-  };
-
   const markAsRead = async (id: string) => {
-    await supabase
-      .from('notifications')
-      .update({ is_read: true })
-      .eq('id', id);
+    await apiRequest(`/notifications/${id}/read`, { method: 'PATCH' });
     setNotifications(
       notifications.map((n) =>
         n.id === id ? { ...n, is_read: true } : n
@@ -85,19 +52,12 @@ export default function NotificationsPage() {
   const markAllAsRead = async () => {
     if (!profile) return;
 
-    await supabase
-      .from('notifications')
-      .update({ is_read: true })
-      .eq('user_id', profile.id)
-      .eq('is_read', false);
+    await apiRequest(`/notifications/read-all/${profile.id}`, { method: 'PATCH' });
     fetchNotifications();
   };
 
   const deleteNotification = async (id: string) => {
-    await supabase
-      .from('notifications')
-      .delete()
-      .eq('id', id);
+    await apiRequest(`/notifications/${id}`, { method: 'DELETE' });
     setNotifications(notifications.filter((n) => n.id !== id));
   };
 

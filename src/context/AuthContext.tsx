@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react';
-import { supabase, Profile } from '../lib/supabase';
-import { Session, User } from '@supabase/supabase-js';
+import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { Profile } from '../lib/types';
+import { apiRequest } from '../lib/api';
+import { mapUserToProfile } from '../lib/mappers';
 
 interface AuthContextType {
-  session: Session | null;
-  user: User | null;
+  session: { access_token: string; user: { id: string; email: string } } | null;
+  user: { id: string; email: string } | null;
   profile: Profile | null;
   loading: boolean;
   signUp: (email: string, password: string, fullName: string, role: 'job_seeker' | 'recruiter') => Promise<{ error: Error | null }>;
@@ -16,145 +17,125 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const TOKEN_KEY = 'job_portal_token';
+const PROFILE_KEY = 'job_portal_profile';
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [user, setUser] = useState<User | null>(null);
+  const [session, setSession] = useState<AuthContextType['session']>(null);
+  const [user, setUser] = useState<AuthContextType['user']>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const fetchProfile = useCallback(async (userId: string) => {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .maybeSingle();
+  useEffect(() => {
+    const token = localStorage.getItem(TOKEN_KEY);
+    const storedProfile = localStorage.getItem(PROFILE_KEY);
 
-    if (!error && data) {
-      setProfile(data as Profile);
-
-      await supabase
-        .from('profiles')
-        .update({ is_online: true, last_seen: new Date().toISOString() })
-        .eq('id', userId);
+    if (token && storedProfile) {
+      try {
+        const parsedProfile = JSON.parse(storedProfile) as Profile;
+        setProfile(parsedProfile);
+        setUser({ id: parsedProfile.id, email: parsedProfile.email });
+        setSession({ access_token: token, user: { id: parsedProfile.id, email: parsedProfile.email } });
+      } catch {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(PROFILE_KEY);
+      }
     }
+
+    setLoading(false);
   }, []);
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        fetchProfile(session.user.id);
-      } else {
-        setLoading(false);
-      }
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        fetchProfile(session.user.id);
-      } else {
-        setProfile(null);
-        setLoading(false);
-      }
-    });
-
-    const handleBeforeUnload = async () => {
-      if (user) {
-        await supabase
-          .from('profiles')
-          .update({ is_online: false, last_seen: new Date().toISOString() })
-          .eq('id', user.id);
-      }
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-
-    return () => {
-      subscription.unsubscribe();
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-    };
-  }, [fetchProfile, user?.id]);
-
-  useEffect(() => {
-    if (profile) {
-      setLoading(false);
-    }
-  }, [profile]);
-
-  useEffect(() => {
-    if (!user) return;
-
-    const interval = setInterval(async () => {
-      await supabase
-        .from('profiles')
-        .update({ last_seen: new Date().toISOString() })
-        .eq('id', user.id);
-    }, 60000);
-
-    return () => clearInterval(interval);
-  }, [user]);
-
   const signUp = async (email: string, password: string, fullName: string, role: 'job_seeker' | 'recruiter') => {
-    const { error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          full_name: fullName,
-          role,
-        },
-      },
-    });
+    try {
+      await apiRequest<{ token: string; user: any }>('/auth/register', {
+        method: 'POST',
+        body: { email, password, fullName, role },
+      });
 
-    return { error };
+      return { error: null };
+    } catch (error) {
+      return { error: error as Error };
+    }
   };
 
   const signIn = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    try {
+      const data = await apiRequest<{ token: string; user: any }>('/auth/login', {
+        method: 'POST',
+        body: { email, password },
+      });
 
-    return { error };
+      const mappedProfile = mapUserToProfile(data.user);
+      localStorage.setItem(TOKEN_KEY, data.token);
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(mappedProfile));
+      setProfile(mappedProfile);
+      setUser({ id: mappedProfile.id, email: mappedProfile.email });
+      setSession({ access_token: data.token, user: { id: mappedProfile.id, email: mappedProfile.email } });
+
+      return { error: null };
+    } catch (error) {
+      return { error: error as Error };
+    }
   };
 
   const signOut = async () => {
-    if (user) {
-      await supabase
-        .from('profiles')
-        .update({ is_online: false, last_seen: new Date().toISOString() })
-        .eq('id', user.id);
-    }
-    await supabase.auth.signOut();
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(PROFILE_KEY);
+    setSession(null);
+    setUser(null);
     setProfile(null);
   };
 
   const updateProfile = async (updates: Partial<Profile>) => {
-    if (!user) return { error: new Error('No user logged in') };
-    const safeUpdates = { ...updates };
-    delete safeUpdates.id;
-    delete safeUpdates.email;
-    delete safeUpdates.role;
-    delete safeUpdates.created_at;
+    try {
+      const token = localStorage.getItem(TOKEN_KEY);
+      if (!token || !profile) return { error: new Error('Not authenticated') };
 
-    const { error } = await supabase
-      .from('profiles')
-      .update(safeUpdates)
-      .eq('id', user.id);
+      const payload: Record<string, unknown> = {};
+      const put = (key: string, value: unknown) => {
+        if (value !== undefined) payload[key] = value;
+      };
 
-    if (!error) {
-      setProfile((prev) => prev ? { ...prev, ...safeUpdates } : null);
+      put('fullName', updates.full_name);
+      put('bio', updates.bio);
+      put('phone', updates.phone);
+      put('location', updates.location);
+      put('headline', updates.bio);
+      put('skills', updates.skills);
+      put('achievements', updates.achievements || []);
+      put('experience', updates.experience || []);
+      put('education', updates.education || []);
+      put('languages', updates.languages || []);
+      put('linkedinUrl', updates.linkedin_url);
+      put('githubUrl', updates.github_url);
+      put('portfolioUrl', updates.portfolio_url);
+      put('resumeUrl', updates.resume_url);
+
+      const userData = await apiRequest<any>('/auth/me', {
+        method: 'PATCH',
+        body: payload,
+        token,
+      });
+
+      const mapped = mapUserToProfile(userData);
+      setProfile(mapped);
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(mapped));
+      return { error: null };
+    } catch (error) {
+      return { error: error as Error };
     }
-
-    return { error };
   };
 
   const refreshProfile = async () => {
-    if (user) {
-      await fetchProfile(user.id);
+    try {
+      const token = localStorage.getItem(TOKEN_KEY);
+      if (!token) return;
+      const userData = await apiRequest<any>('/auth/me', { token });
+      const mapped = mapUserToProfile(userData);
+      setProfile(mapped);
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(mapped));
+    } catch {
+      // ignore refresh errors to avoid blocking UI
     }
   };
 
