@@ -62,24 +62,27 @@ Deno.serve(async (req: Request) => {
 async function handleResumeAnalysis(body: any) {
   const { resume_text, skills, experience, education } = body;
 
-  // Simulate AI analysis
+  const skillCount = Array.isArray(skills) ? skills.length : 0;
+  const experienceCount = Array.isArray(experience) ? experience.length : 0;
+  const educationCount = Array.isArray(education) ? education.length : 0;
+  const hasResumeText = typeof resume_text === 'string' && resume_text.trim().length > 0;
+  const score = Math.min(100, (hasResumeText ? 35 : 0) + Math.min(skillCount * 8, 30) + Math.min(experienceCount * 15, 25) + Math.min(educationCount * 10, 10));
+
   const analysis = {
-    score: Math.floor(Math.random() * 20) + 75,
-    ats_score: Math.floor(Math.random() * 15) + 80,
+    score,
+    ats_score: Math.min(100, score + (hasResumeText ? 5 : 0)),
     strengths: [
-      'Strong technical skills matching job requirements',
-      'Clear work history progression',
-      'Relevant certifications listed',
-    ].slice(0, Math.floor(Math.random() * 2) + 2),
+      ...(skillCount > 0 ? ['Skills are listed on the profile'] : []),
+      ...(experienceCount > 0 ? ['Experience history is present'] : []),
+      ...(educationCount > 0 ? ['Education history is present'] : []),
+    ],
     improvements: [
-      'Add more quantifiable achievements',
-      'Include relevant keywords for ATS optimization',
-      'Expand on leadership experience',
-      'Add GitHub or portfolio links',
-    ].slice(0, Math.floor(Math.random() * 3) + 2),
-    missing_skills: ['Docker', 'Kubernetes', 'AWS', 'GraphQL', 'TypeScript']
-      .sort(() => Math.random() - 0.5)
-      .slice(0, Math.floor(Math.random() * 3) + 1),
+      ...(skillCount === 0 ? ['Add skills to improve matching'] : []),
+      ...(experienceCount === 0 ? ['Add work experience'] : []),
+      ...(educationCount === 0 ? ['Add education details'] : []),
+      ...(!hasResumeText ? ['Upload or paste resume text for analysis'] : []),
+    ],
+    missing_skills: [],
     recommendations: [
       'Consider adding a professional summary at the top',
       'Use more action verbs like "Led", "Implemented", "Achieved"',
@@ -110,12 +113,12 @@ async function handleJobMatch(body: any) {
     }
   }
 
-  const skillScore = requiredSkills.length > 0 ? (matchingSkills / requiredSkills.length) * 100 : 70;
-  const expScore = required_experience && user_experience ? Math.min(100, (user_experience / required_experience) * 100) : 70;
+  const skillScore = requiredSkills.length > 0 ? (matchingSkills / requiredSkills.length) * 100 : 0;
+  const expScore = required_experience && user_experience ? Math.min(100, (user_experience / required_experience) * 100) : 0;
   const overallScore = Math.round((skillScore * 0.7 + expScore * 0.3));
 
   const match = {
-    score: Math.max(50, Math.min(98, overallScore + Math.floor(Math.random() * 10) - 5)),
+    score: Math.max(0, Math.min(100, overallScore)),
     matching_skills: requiredSkills.filter((skill: string) =>
       userSkills.some((s: string) =>
         s.toLowerCase().includes(skill.toLowerCase()) || skill.toLowerCase().includes(s.toLowerCase())
@@ -187,8 +190,7 @@ async function handleChat(body: any) {
     category = 'jobs';
   }
 
-  const responseOptions = responses[category];
-  const response = responseOptions[Math.floor(Math.random() * responseOptions.length)];
+  const response = responses[category][0];
 
   return new Response(
     JSON.stringify({
@@ -244,7 +246,7 @@ async function handleInterviewQuestions(body: any) {
         'Use the STAR method to structure your answers',
         'Research the company and role thoroughly',
         'Prepare specific examples from your experience',
-        'Practice with mock interviews',
+        'Practice with real interview questions for this role',
         'Prepare thoughtful questions to ask the interviewer',
       ],
     }),

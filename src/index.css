@@ -258,6 +258,226 @@
 .stagger-children > *:nth-child(3) { animation-delay: 0.15s; }
 .stagger-children > *:nth-child(4) { animation-delay: 0.2s; }
 .stagger-children > *:nth-child(5) { animation-delay: 0.25s; }
+
+/* Product redesign layer */
+:root {
+  --surface: #f6f7f9;
+  --panel: #ffffff;
+  --ink: #0f172a;
+  --muted: #64748b;
+  --line: #dfe5ea;
+  --brand: #0f766e;
+  --brand-strong: #115e59;
+  --accent: #f59e0b;
+}
+
+body {
+  background: var(--surface);
+}
+
+.app-frame,
+.auth-page {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,0.72), rgba(246,247,249,0.96) 34rem),
+    var(--surface);
+}
+
+.app-frame main > div[class*="p-6"],
+.app-frame main > div[class*="min-h-screen"] {
+  background: transparent !important;
+}
+
+.app-frame h1,
+.auth-page h1,
+.auth-page h2 {
+  letter-spacing: 0;
+}
+
+.app-frame .rounded-2xl,
+.app-frame .rounded-3xl,
+.auth-page .rounded-2xl,
+.auth-page .rounded-3xl {
+  border-radius: 8px !important;
+}
+
+.app-frame .rounded-xl,
+.auth-page .rounded-xl {
+  border-radius: 8px !important;
+}
+
+.app-frame .bg-white,
+.auth-page .bg-white {
+  background-color: var(--panel) !important;
+}
+
+.app-frame .border-slate-100,
+.app-frame .border-slate-200,
+.auth-page .border-slate-100,
+.auth-page .border-slate-200 {
+  border-color: var(--line) !important;
+}
+
+.app-frame .shadow-lg,
+.app-frame .shadow-xl,
+.app-frame .shadow-2xl,
+.auth-page .shadow-lg,
+.auth-page .shadow-xl,
+.auth-page .shadow-2xl {
+  box-shadow: 0 18px 45px rgba(15, 23, 42, 0.08) !important;
+}
+
+.app-frame .text-blue-600,
+.app-frame .text-blue-700,
+.auth-page .text-blue-600,
+.auth-page .text-blue-700 {
+  color: var(--brand) !important;
+}
+
+.app-frame .hover\:text-blue-600:hover,
+.app-frame .hover\:text-blue-700:hover,
+.auth-page .hover\:text-blue-600:hover,
+.auth-page .hover\:text-blue-700:hover {
+  color: var(--brand-strong) !important;
+}
+
+.app-frame .bg-blue-500,
+.app-frame .bg-blue-600,
+.auth-page .bg-blue-500,
+.auth-page .bg-blue-600 {
+  background-color: var(--brand) !important;
+}
+
+.app-frame .hover\:bg-blue-600:hover,
+.app-frame .hover\:bg-blue-700:hover,
+.auth-page .hover\:bg-blue-600:hover,
+.auth-page .hover\:bg-blue-700:hover {
+  background-color: var(--brand-strong) !important;
+}
+
+.app-frame .bg-blue-50,
+.auth-page .bg-blue-50 {
+  background-color: #ecfdf5 !important;
+}
+
+.app-frame .border-blue-100,
+.app-frame .border-blue-200,
+.auth-page .border-blue-100,
+.auth-page .border-blue-200 {
+  border-color: #99f6e4 !important;
+}
+
+.app-frame .from-blue-500,
+.auth-page .from-blue-500 {
+  --tw-gradient-from: var(--brand) var(--tw-gradient-from-position) !important;
+  --tw-gradient-to: rgba(15, 118, 110, 0) var(--tw-gradient-to-position) !important;
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to) !important;
+}
+
+.app-frame .to-blue-600,
+.auth-page .to-blue-600 {
+  --tw-gradient-to: var(--brand-strong) var(--tw-gradient-to-position) !important;
+}
+
+.app-frame button,
+.app-frame a,
+.auth-page button,
+.auth-page a {
+  text-underline-offset: 3px;
+}
+
+.app-frame button[class*="px-"],
+.app-frame a[class*="px-"],
+.auth-page button[class*="px-"],
+.auth-page a[class*="px-"] {
+  min-height: 2.5rem;
+}
+
+.app-frame input,
+.app-frame textarea,
+.app-frame select,
+.auth-page input,
+.auth-page textarea,
+.auth-page select {
+  border-radius: 8px !important;
+}
+
+.app-frame input:focus,
+.app-frame textarea:focus,
+.app-frame select:focus,
+.auth-page input:focus,
+.auth-page textarea:focus,
+.auth-page select:focus {
+  border-color: var(--brand) !important;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14) !important;
+  outline: none !important;
+}
+
+.app-frame .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--line) !important;
+}
+
+.app-frame .dark,
+.dark .app-frame {
+  --surface: #020617;
+  --panel: #0f172a;
+  --ink: #f8fafc;
+  --muted: #94a3b8;
+  --line: #1e293b;
+}
+
+@media (max-width: 640px) {
+  .app-frame main > div[class*="p-6"],
+  .app-frame main > div[class*="p-8"] {
+    padding-left: 1rem !important;
+    padding-right: 1rem !important;
+  }
+}
+
+.dashboard-page h2,
+.jobs-page h2,
+.job-detail-page h2 {
+  font-size: 1.125rem !important;
+  line-height: 1.5rem !important;
+}
+
+.dashboard-page .text-3xl,
+.jobs-page .text-3xl,
+.job-detail-page .text-3xl,
+.job-detail-page .text-6xl {
+  font-size: 1.875rem !important;
+  line-height: 2.25rem !important;
+}
+
+.job-detail-page .lg\:col-span-2 > div,
+.job-detail-page .space-y-6 > div,
+.job-detail-page aside > div {
+  border-color: var(--line) !important;
+}
+
+.job-detail-page .p-8 {
+  padding: 1.5rem !important;
+}
+
+.job-detail-page .bg-gradient-to-br.from-blue-500,
+.job-detail-page .bg-gradient-to-br.from-emerald-500,
+.job-detail-page .bg-gradient-to-br.from-amber-500,
+.dashboard-page .bg-gradient-to-r.from-blue-500 {
+  background-image: none !important;
+  background-color: var(--brand) !important;
+}
+
+.job-detail-page .shadow-emerald-500\/25,
+.job-detail-page .shadow-blue-500\/25 {
+  box-shadow: none !important;
+}
+
+.job-detail-page .sticky {
+  position: static !important;
+}
+
+.jobs-page .stagger-children > * {
+  animation: none !important;
+}
 .stagger-children > *:nth-child(6) { animation-delay: 0.3s; }
 .stagger-children > *:nth-child(7) { animation-delay: 0.35s; }
 .stagger-children > *:nth-child(8) { animation-delay: 0.4s; }

@@ -27,13 +27,10 @@ import {
 import { format, formatDistanceToNow } from 'date-fns';
 
 const EMOJIS = ['😀', '😂', '🥰', '😍', '🤔', '😅', '👍', '👋', '🎉', '🔥', '❤️', '💯', '🙏', '😊', '🙌', '💪'];
-const DEFAULT_AVATARS = [
-  'https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg?auto=compress&cs=tinysrgb&w=200',
-  'https://images.pexels.com/photos/415829/pexels-photo-415829.jpeg?auto=compress&cs=tinysrgb&w=200',
-  'https://images.pexels.com/photos/2379004/pexels-photo-2379004.jpeg?auto=compress&cs=tinysrgb&w=200',
-  'https://images.pexels.com/photos/1222271/pexels-photo-1222271.jpeg?auto=compress&cs=tinysrgb&w=200',
-  'https://images.pexels.com/photos/1681010/pexels-photo-1681010.jpeg?auto=compress&cs=tinysrgb&w=200',
-];
+const getAvatarUrl = (name?: string | null, avatarUrl?: string | null) => {
+  if (avatarUrl?.startsWith('http')) return avatarUrl;
+  return `https://ui-avatars.com/api/?name=${encodeURIComponent(name || 'User')}&background=0f766e&color=fff&size=200`;
+};
 
 export default function MessagesPage() {
   const { profile } = useAuth();
@@ -132,7 +129,7 @@ export default function MessagesPage() {
               >
                 <div className="relative">
                   <img
-                    src={conv.other_user?.avatar_url || DEFAULT_AVATARS[Math.floor(Math.random() * DEFAULT_AVATARS.length)]}
+                    src={getAvatarUrl(conv.other_user?.full_name, conv.other_user?.avatar_url)}
                     alt={conv.other_user?.full_name || 'User'}
                     className="w-14 h-14 rounded-2xl object-cover"
                   />
@@ -166,7 +163,7 @@ export default function MessagesPage() {
               </button>
               <div className="relative">
                 <img
-                  src={selectedConversation.other_user?.avatar_url || DEFAULT_AVATARS[0]}
+                  src={getAvatarUrl(selectedConversation.other_user?.full_name, selectedConversation.other_user?.avatar_url)}
                   alt={selectedConversation.other_user?.full_name || 'User'}
                   className="w-12 h-12 rounded-2xl object-cover"
                 />
@@ -200,7 +197,7 @@ export default function MessagesPage() {
               return (
                 <div key={msg.id} className={`flex ${isOwn ? 'justify-end' : 'justify-start'} group`}>
                   <div className={`relative max-w-xs lg:max-w-md ${isOwn ? 'order-1' : 'order-0'}`}>
-                    {!isOwn && <img src={selectedConversation.other_user?.avatar_url || DEFAULT_AVATARS[0]} className="w-8 h-8 rounded-full object-cover mr-2 absolute -left-10 top-0.5" alt="" />}
+                    {!isOwn && <img src={getAvatarUrl(selectedConversation.other_user?.full_name, selectedConversation.other_user?.avatar_url)} className="w-8 h-8 rounded-full object-cover mr-2 absolute -left-10 top-0.5" alt="" />}
                     <div className={`px-5 py-3 ${isOwn ? 'bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-3xl rounded-br-md shadow-lg shadow-blue-500/20' : 'bg-white text-slate-900 rounded-3xl rounded-bl-md shadow-sm border border-slate-100'}`}>
                       {msg.message_type === 'image' && msg.file_url && <img src={msg.file_url} alt="Shared" className="rounded-2xl max-w-full mb-2 max-h-64 object-cover" />}
                       {msg.message_type === 'file' && msg.file_url && <a href={msg.file_url} target="_blank" rel="noopener noreferrer" className={`flex items-center gap-2 mb-2 underline ${isOwn ? 'text-blue-100' : 'text-blue-600'}`}><FileText className="w-4 h-4" />{msg.content}</a>}

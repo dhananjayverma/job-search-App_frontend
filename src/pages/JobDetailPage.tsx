@@ -36,12 +36,14 @@ import {
 } from 'lucide-react';
 import { format, formatDistanceToNow } from 'date-fns';
 
-const COMPANY_IMAGES = {
-  'TechCorp': 'https://images.pexels.com/photos/3184299/pexels-photo-3184299.jpeg?auto=compress&cs=tinysrgb&w=600',
-  'StartupXYZ': 'https://images.pexels.com/photos/3182812/pexels-photo-3182812.jpeg?auto=compress&cs=tinysrgb&w=600',
-  'DesignStudio': 'https://images.pexels.com/photos/3183150/pexels-photo-3183150.jpeg?auto=compress&cs=tinysrgb&w=600',
-  'DataDriven': 'https://images.pexels.com/photos/1181467/pexels-photo-1181467.jpeg?auto=compress&cs=tinysrgb&w=600',
-  'CloudFirst': 'https://images.pexels.com/photos/1181290/pexels-photo-1181290.jpeg?auto=compress&cs=tinysrgb&w=600',
+const getCompanyImage = (name?: string | null, logoUrl?: string | null, size = 200) => {
+  if (logoUrl?.startsWith('http')) return logoUrl;
+  return `https://ui-avatars.com/api/?name=${encodeURIComponent(name || 'Company')}&background=0f766e&color=fff&size=${size}`;
+};
+
+const handleImageError = (event: React.SyntheticEvent<HTMLImageElement>, name?: string | null, size = 200) => {
+  event.currentTarget.onerror = null;
+  event.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(name || 'User')}&background=0f766e&color=fff&size=${size}`;
 };
 
 export default function JobDetailPage() {
@@ -113,8 +115,8 @@ export default function JobDetailPage() {
     const jobSkills = job.skills || [];
     const matching = jobSkills.filter(skill => userSkills.some(us => us.includes(skill.toLowerCase()) || skill.toLowerCase().includes(us)));
     const missing = jobSkills.filter(skill => !userSkills.some(us => us.includes(skill.toLowerCase()) || skill.toLowerCase().includes(us)));
-    const score = jobSkills.length > 0 ? Math.round((matching.length / jobSkills.length) * 100) : 70;
-    setMatchScore(Math.min(95, score + Math.floor(Math.random() * 10)));
+    const score = jobSkills.length > 0 ? Math.round((matching.length / jobSkills.length) * 100) : 0;
+    setMatchScore(score);
     setMatchingSkills(matching);
     setMissingSkills(missing);
   };
@@ -223,110 +225,112 @@ export default function JobDetailPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="job-detail-page min-h-screen bg-[#f6f7f9]">
       {/* Header Section */}
-      <div className="bg-white border-b border-slate-100 sticky top-0 z-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="border-b border-slate-200 bg-white">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           {/* Back Button */}
-          <div className="py-4">
-            <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-slate-600 hover:text-slate-900 transition-colors">
-              <ChevronLeft className="w-5 h-5" />
-              <span className="font-medium">Back to Jobs</span>
+          <div className="py-3">
+            <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-950">
+              <ChevronLeft className="h-4 w-4" />
+              <span>Back to jobs</span>
             </button>
           </div>
 
           {/* Job Header */}
           <div className="pb-6">
-            <div className="flex flex-col lg:flex-row lg:items-start gap-6">
+            <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
               {/* Company Logo */}
               <div className="relative shrink-0">
                 <img
-                  src={COMPANY_IMAGES[job.company?.name as keyof typeof COMPANY_IMAGES] || job.company?.logo_url || `https://ui-avatars.com/api/?name=${job.company?.name}&background=3b82f6&color=fff&size=200`}
+                  src={getCompanyImage(job.company?.name, job.company?.logo_url, 200)}
                   alt={job.company?.name || 'Company'}
-                  className="w-20 h-20 lg:w-24 lg:h-24 rounded-2xl object-cover shadow-lg"
+                  onError={(event) => handleImageError(event, job.company?.name, 200)}
+                  className="h-16 w-16 rounded-lg object-cover lg:h-20 lg:w-20"
                 />
                 {(job.is_featured || job.company?.is_verified) && (
-                  <div className="absolute -bottom-2 -right-2 bg-blue-500 text-white p-1.5 rounded-full shadow-md">
-                    <CheckCircle className="w-4 h-4" />
+                  <div className="absolute -bottom-1 -right-1 rounded-full bg-teal-700 p-1 text-white shadow-sm">
+                    <CheckCircle className="h-3.5 w-3.5" />
                   </div>
                 )}
               </div>
 
               {/* Job Info */}
-              <div className="flex-1">
-                <div className="flex items-start justify-between gap-4 flex-wrap">
-                  <div>
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <h1 className="text-2xl lg:text-3xl font-bold text-slate-900">{job.title}</h1>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h1 className="text-2xl font-bold leading-tight text-slate-950 lg:text-[28px]">{job.title}</h1>
                       {job.is_featured && (
-                        <span className="px-3 py-1 bg-gradient-to-r from-amber-400 to-orange-500 text-white text-xs font-bold rounded-full">FEATURED</span>
+                        <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700">Featured</span>
                       )}
                       {job.is_urgent && (
-                        <span className="px-3 py-1 bg-red-500 text-white text-xs font-bold rounded-full animate-pulse">URGENT</span>
+                        <span className="rounded-full bg-red-50 px-2.5 py-1 text-xs font-bold text-red-700">Urgent</span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 mt-2">
-                      <Building2 className="w-5 h-5 text-slate-400" />
-                      <span className="text-lg text-slate-600 font-medium">{job.company?.name}</span>
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                      <Building2 className="h-4 w-4 text-slate-400" />
+                      <span className="font-medium">{job.company?.name}</span>
                       {job.company?.is_verified && (
-                        <span className="text-blue-500 text-xs font-medium bg-blue-50 px-2 py-0.5 rounded-full">Verified Company</span>
+                        <span className="rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-700">Verified company</span>
                       )}
                     </div>
                   </div>
 
                   {/* Action Buttons */}
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2">
                     {profile?.role === 'job_seeker' && !hasApplied && (
                       <button
                         onClick={() => setShowApplyModal(true)}
-                        className="btn-primary flex items-center gap-2"
+                        className="flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"
                       >
-                        <Send className="w-5 h-5" />
+                        <Send className="h-4 w-4" />
                         Easy Apply
                       </button>
                     )}
                     {hasApplied && (
-                      <span className="px-6 py-3 bg-emerald-100 text-emerald-700 rounded-xl font-semibold flex items-center gap-2">
-                        <CheckCircle className="w-5 h-5" />
+                      <span className="flex items-center gap-2 rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700">
+                        <CheckCircle className="h-4 w-4" />
                         Application Sent
                       </span>
                     )}
                     <button
                       onClick={toggleSaveJob}
-                      className={`p-3 rounded-xl border-2 transition-all ${isSaved ? 'bg-blue-50 border-blue-200 text-blue-600' : 'border-slate-200 text-slate-400 hover:border-slate-300'}`}
+                      className={`rounded-lg border p-2.5 transition-all ${isSaved ? 'border-teal-200 bg-teal-50 text-teal-700' : 'border-slate-200 text-slate-400 hover:bg-slate-100'}`}
+                      aria-label="Save job"
                     >
-                      {isSaved ? <BookmarkCheck className="w-5 h-5" /> : <Bookmark className="w-5 h-5" />}
+                      {isSaved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
                     </button>
-                    <button onClick={() => setShowShareModal(true)} className="p-3 rounded-xl border-2 border-slate-200 text-slate-400 hover:border-slate-300 transition-all">
-                      <Share2 className="w-5 h-5" />
+                    <button onClick={() => setShowShareModal(true)} className="rounded-lg border border-slate-200 p-2.5 text-slate-400 transition-all hover:bg-slate-100" aria-label="Share job">
+                      <Share2 className="h-4 w-4" />
                     </button>
                   </div>
                 </div>
 
                 {/* Quick Info */}
-                <div className="flex flex-wrap items-center gap-4 mt-4">
+                <div className="mt-4 flex flex-wrap items-center gap-2">
                   {job.location && (
-                    <span className="flex items-center gap-2 text-slate-600 bg-slate-100 px-4 py-2 rounded-xl">
-                      <MapPin className="w-4 h-4 text-slate-400" />
+                    <span className="flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 text-sm text-slate-600">
+                      <MapPin className="h-4 w-4 text-slate-400" />
                       {job.location}
                     </span>
                   )}
                   {job.salary_min && job.salary_max && (
-                    <span className="flex items-center gap-2 text-emerald-600 bg-emerald-50 px-4 py-2 rounded-xl font-semibold">
-                      <DollarSign className="w-4 h-4" />
+                    <span className="flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-700">
+                      <DollarSign className="h-4 w-4" />
                       ${(job.salary_min / 1000)}k - ${(job.salary_max / 1000)}k / year
                     </span>
                   )}
-                  <span className={`flex items-center gap-2 px-4 py-2 rounded-xl font-medium ${
-                    job.work_type === 'remote' ? 'bg-emerald-100 text-emerald-700' :
-                    job.work_type === 'hybrid' ? 'bg-blue-100 text-blue-700' :
+                  <span className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium ${
+                    job.work_type === 'remote' ? 'bg-emerald-50 text-emerald-700' :
+                    job.work_type === 'hybrid' ? 'bg-teal-50 text-teal-700' :
                     'bg-slate-100 text-slate-700'
                   }`}>
-                    <Briefcase className="w-4 h-4" />
+                    <Briefcase className="h-4 w-4" />
                     {job.work_type.charAt(0).toUpperCase() + job.work_type.slice(1)}
                   </span>
-                  <span className="flex items-center gap-2 bg-slate-100 text-slate-600 px-4 py-2 rounded-xl">
-                    <Clock3 className="w-4 h-4" />
+                  <span className="flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1.5 text-sm text-slate-600">
+                    <Clock3 className="h-4 w-4" />
                     {job.job_type.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase())}
                   </span>
                 </div>
@@ -337,8 +341,8 @@ export default function JobDetailPage() {
       </div>
 
       {/* Main Content */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="grid lg:grid-cols-3 gap-8">
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+        <div className="grid gap-6 lg:grid-cols-3">
           {/* Left Column */}
           <div className="lg:col-span-2 space-y-6">
             {/* Quick Stats */}
@@ -513,8 +517,9 @@ export default function JobDetailPage() {
                   <div className="flex items-center gap-4">
                     <div className="relative">
                       <img
-                        src={recruiter.avatar_url || `https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg?auto=compress&cs=tinysrgb&w=200`}
+                        src={recruiter.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(recruiter.full_name || 'Recruiter')}&background=0f766e&color=fff&size=200`}
                         alt={recruiter.full_name || 'Recruiter'}
+                        onError={(event) => handleImageError(event, recruiter.full_name || 'Recruiter', 200)}
                         className="w-16 h-16 rounded-xl object-cover"
                       />
                       {recruiter.is_online && (
@@ -577,8 +582,9 @@ export default function JobDetailPage() {
                 <h3 className="text-sm font-semibold text-slate-500 uppercase tracking-wide mb-4">About Company</h3>
                 <div className="flex items-center gap-4 mb-4">
                   <img
-                    src={COMPANY_IMAGES[job.company.name as keyof typeof COMPANY_IMAGES] || job.company.logo_url || `https://ui-avatars.com/api/?name=${job.company.name}&background=3b82f6&color=fff`}
+                    src={getCompanyImage(job.company.name, job.company.logo_url, 120)}
                     alt={job.company.name}
+                    onError={(event) => handleImageError(event, job.company?.name, 120)}
                     className="w-14 h-14 rounded-xl object-cover"
                   />
                   <div>
@@ -616,8 +622,9 @@ export default function JobDetailPage() {
                   {similarJobs.map((sj) => (
                     <Link key={sj.id} to={`/jobs/${sj.id}`} className="flex items-center gap-3 p-4 hover:bg-slate-50 transition-colors">
                       <img
-                        src={COMPANY_IMAGES[sj.company?.name as keyof typeof COMPANY_IMAGES] || sj.company?.logo_url || `https://ui-avatars.com/api/?name=${sj.company?.name}&background=e2e8f0&color=64748b`}
+                        src={getCompanyImage(sj.company?.name, sj.company?.logo_url, 80)}
                         alt={sj.company?.name || 'Company'}
+                        onError={(event) => handleImageError(event, sj.company?.name, 80)}
                         className="w-10 h-10 rounded-lg object-cover"
                       />
                       <div className="flex-1 min-w-0">

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -14,7 +14,6 @@ import {
   CheckCircle,
   Loader2,
   ArrowLeft,
-  Sparkles,
 } from 'lucide-react';
 
 interface JobFormData {
@@ -65,9 +64,9 @@ export default function PostJobPage() {
   const [newRequirement, setNewRequirement] = useState('');
   const [newBenefit, setNewBenefit] = useState('');
 
-  useState(() => {
+  useEffect(() => {
     const fetchCompanies = async () => {
-      if (profile) {
+      if (profile?.role === 'recruiter') {
         const { data } = await supabase
           .from('companies')
           .select('*')
@@ -76,7 +75,7 @@ export default function PostJobPage() {
       }
     };
     fetchCompanies();
-  });
+  }, [profile]);
 
   const addSkill = () => {
     if (newSkill && !formData.skills.includes(newSkill)) {
@@ -104,7 +103,12 @@ export default function PostJobPage() {
   };
 
   const handleSubmit = async (status: 'active' | 'draft') => {
-    if (!profile || !formData.company_id) {
+    if (profile?.role !== 'recruiter') {
+      alert('Only recruiters can post jobs');
+      return;
+    }
+
+    if (!formData.company_id) {
       alert('Please select a company');
       return;
     }
@@ -536,31 +540,6 @@ export default function PostJobPage() {
                   </button>
                 </div>
               </div>
-
-              {/* AI Suggestions */}
-              <div className="bg-gradient-to-r from-emerald-50 to-teal-50 rounded-xl p-6 border border-emerald-200">
-                <div className="flex items-center gap-2 mb-3">
-                  <Sparkles className="w-5 h-5 text-emerald-600" />
-                  <span className="font-medium text-emerald-800">AI Suggestions</span>
-                </div>
-                <p className="text-sm text-emerald-700 mb-4">
-                  Based on similar roles, here are some common requirements:
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {['Strong communication skills', 'Problem-solving ability', 'Team collaboration', 'Agile methodology', 'Version control (Git)'].map((suggestion) => (
-                    <button
-                      key={suggestion}
-                      onClick={() => setFormData({
-                        ...formData,
-                        requirements: [...formData.requirements, suggestion]
-                      })}
-                      className="px-3 py-1.5 bg-emerald-100 text-emerald-700 rounded-lg text-sm hover:bg-emerald-200"
-                    >
-                      + {suggestion}
-                    </button>
-                  ))}
-                </div>
-              </div>
             </div>
           </div>
         )}
@@ -664,30 +643,6 @@ export default function PostJobPage() {
                   className="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600"
                 >
                   <Plus className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Boost Options */}
-            <div className="bg-gradient-to-r from-amber-50 to-orange-50 rounded-2xl border border-amber-200 p-8">
-              <h2 className="text-lg font-semibold text-slate-900 mb-4">Boost Your Job Post</h2>
-              <p className="text-sm text-slate-600 mb-4">
-                Get more visibility and attract top talent faster.
-              </p>
-              <div className="grid sm:grid-cols-2 gap-4">
-                <button className="p-4 bg-white rounded-xl border border-slate-200 hover:border-amber-300 text-left transition-colors">
-                  <div className="flex items-center gap-3 mb-2">
-                    <Sparkles className="w-5 h-5 text-amber-500" />
-                    <span className="font-medium text-slate-900">Featured Job</span>
-                  </div>
-                  <p className="text-xs text-slate-500">Appear at the top of search results</p>
-                </button>
-                <button className="p-4 bg-white rounded-xl border border-slate-200 hover:border-amber-300 text-left transition-colors">
-                  <div className="flex items-center gap-3 mb-2">
-                    <Briefcase className="w-5 h-5 text-amber-500" />
-                    <span className="font-medium text-slate-900">Urgent Hiring</span>
-                  </div>
-                  <p className="text-xs text-slate-500">Highlight urgency to candidates</p>
                 </button>
               </div>
             </div>

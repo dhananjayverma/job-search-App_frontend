@@ -428,7 +428,10 @@ CREATE POLICY "Anyone can view active jobs"
 CREATE POLICY "Recruiters can create jobs"
   ON jobs FOR INSERT
   TO authenticated
-  WITH CHECK (recruiter_id = auth.uid());
+  WITH CHECK (
+    recruiter_id = auth.uid()
+    AND EXISTS (SELECT 1 FROM profiles WHERE id = auth.uid() AND role = 'recruiter')
+  );
 
 CREATE POLICY "Recruiters can update own jobs"
   ON jobs FOR UPDATE
@@ -452,7 +455,10 @@ CREATE POLICY "Applicants can view own applications"
 CREATE POLICY "Job seekers can apply"
   ON job_applications FOR INSERT
   TO authenticated
-  WITH CHECK (applicant_id = auth.uid());
+  WITH CHECK (
+    applicant_id = auth.uid()
+    AND EXISTS (SELECT 1 FROM profiles WHERE id = auth.uid() AND role = 'job_seeker')
+  );
 
 CREATE POLICY "Recruiters can update applications"
   ON job_applications FOR UPDATE
@@ -690,6 +696,10 @@ RETURNS TRIGGER AS $$
 DECLARE
   completion INTEGER := 0;
 BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.role IS DISTINCT FROM OLD.role THEN
+    RAISE EXCEPTION 'Profile role cannot be changed after account creation';
+  END IF;
+
   IF NEW.full_name IS NOT NULL AND NEW.full_name != '' THEN completion := completion + 15; END IF;
   IF NEW.avatar_url IS NOT NULL THEN completion := completion + 10; END IF;
   IF NEW.bio IS NOT NULL AND NEW.bio != '' THEN completion := completion + 10; END IF;

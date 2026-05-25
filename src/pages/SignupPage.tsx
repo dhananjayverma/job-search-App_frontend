@@ -57,37 +57,44 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-blue-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
-        <Link to="/" className="flex items-center justify-center gap-2">
-          <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-500/25">
-            <Briefcase className="w-7 h-7 text-white" />
-          </div>
-        </Link>
-        <h2 className="mt-6 text-center text-3xl font-bold text-slate-900">
-          Create your account
-        </h2>
-        <p className="mt-2 text-center text-sm text-slate-600">
-          Already have an account?{' '}
-          <Link to="/login" className="font-medium text-blue-600 hover:text-blue-500">
-            Sign in
+    <div className="auth-page min-h-screen bg-[#f6f7f9] lg:grid lg:grid-cols-[0.95fr_1.05fr]">
+      <div className="flex min-h-screen flex-col justify-center px-5 py-10 sm:px-8 lg:px-14">
+        <div className="mx-auto w-full max-w-md">
+          <Link to="/" className="mb-10 flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-teal-700">
+              <Briefcase className="h-6 w-6 text-white" />
+            </div>
+            <div>
+              <p className="text-xl font-bold leading-5 text-slate-950">TalentDesk</p>
+              <p className="hidden text-sm text-slate-500 sm:block">Hiring workspace</p>
+            </div>
           </Link>
-        </p>
-      </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white py-8 px-4 shadow-xl shadow-slate-200/50 sm:rounded-2xl sm:px-10 border border-slate-100">
+          <div className="mb-8">
+            <p className="text-sm font-semibold uppercase tracking-[0.18em] text-teal-700">Get started</p>
+            <h2 className="mt-3 text-3xl font-bold text-slate-950">
+              Create your TalentDesk account
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Already have an account?{' '}
+              <Link to="/login" className="font-semibold text-teal-700 hover:text-teal-800">
+                Sign in
+              </Link>
+            </p>
+          </div>
+
+        <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
           {/* Step indicator */}
           <div className="flex items-center justify-center mb-8">
             <div className="flex items-center">
               <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
-                step === 'role' ? 'bg-blue-500 text-white' : 'bg-green-500 text-white'
+                step === 'role' ? 'bg-teal-700 text-white' : 'bg-emerald-600 text-white'
               }`}>
                 {step === 'details' ? <CheckCircle className="w-5 h-5" /> : '1'}
               </div>
-              <div className={`w-16 h-1 ${step === 'details' ? 'bg-green-500' : 'bg-slate-200'}`} />
+              <div className={`w-16 h-1 ${step === 'details' ? 'bg-emerald-600' : 'bg-slate-200'}`} />
               <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
-                step === 'details' ? 'bg-blue-500 text-white' : 'bg-slate-200 text-slate-500'
+                step === 'details' ? 'bg-teal-700 text-white' : 'bg-slate-200 text-slate-500'
               }`}>
                 2
               </div>
@@ -102,13 +109,13 @@ export default function SignupPage() {
 
               <button
                 onClick={() => handleRoleSelect('job_seeker')}
-                className="w-full flex items-center gap-4 p-4 border-2 border-slate-200 rounded-xl hover:border-blue-500 hover:bg-blue-50/50 transition-all group"
+                className="group flex w-full items-center gap-4 rounded-lg border-2 border-slate-200 p-4 text-left transition-all hover:border-teal-700 hover:bg-teal-50/50"
               >
-                <div className="w-12 h-12 rounded-full bg-emerald-100 flex items-center justify-center">
+                <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-emerald-100">
                   <User className="w-6 h-6 text-emerald-600" />
                 </div>
                 <div className="text-left">
-                  <p className="font-medium text-slate-900 group-hover:text-blue-600">
+                  <p className="font-medium text-slate-900 group-hover:text-teal-800">
                     I'm looking for a job
                   </p>
                   <p className="text-sm text-slate-500">
@@ -119,13 +126,13 @@ export default function SignupPage() {
 
               <button
                 onClick={() => handleRoleSelect('recruiter')}
-                className="w-full flex items-center gap-4 p-4 border-2 border-slate-200 rounded-xl hover:border-blue-500 hover:bg-blue-50/50 transition-all group"
+                className="group flex w-full items-center gap-4 rounded-lg border-2 border-slate-200 p-4 text-left transition-all hover:border-teal-700 hover:bg-teal-50/50"
               >
-                <div className="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center">
-                  <Briefcase className="w-6 h-6 text-blue-600" />
+                <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-teal-100">
+                  <Briefcase className="w-6 h-6 text-teal-700" />
                 </div>
                 <div className="text-left">
-                  <p className="font-medium text-slate-900 group-hover:text-blue-600">
+                  <p className="font-medium text-slate-900 group-hover:text-teal-800">
                     I'm hiring talent
                   </p>
                   <p className="text-sm text-slate-500">
@@ -137,7 +144,7 @@ export default function SignupPage() {
               <div className="mt-6">
                 <Link
                   to="/login"
-                  className="block text-center text-sm text-slate-600 hover:text-blue-600"
+                  className="block text-center text-sm text-slate-600 hover:text-teal-700"
                 >
                   Already have an account? Sign in
                 </Link>
@@ -148,13 +155,13 @@ export default function SignupPage() {
               <button
                 type="button"
                 onClick={() => setStep('role')}
-                className="text-sm text-blue-600 hover:text-blue-500 mb-4"
+                className="mb-4 text-sm font-semibold text-teal-700 hover:text-teal-800"
               >
-                &larr; Change role
+                Back to role selection
               </button>
 
               {error && (
-                <div className="bg-red-50 border border-red-200 text-red-600 px-4 py-3 rounded-xl text-sm">
+                <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
                   {error}
                 </div>
               )}
@@ -171,7 +178,7 @@ export default function SignupPage() {
                     required
                     value={formData.fullName}
                     onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                    className="block w-full pl-11 pr-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
+                    className="block w-full rounded-lg border border-slate-200 py-3 pl-11 pr-4 transition-shadow focus:border-teal-700 focus:ring-2 focus:ring-teal-600/20"
                     placeholder="John Doe"
                   />
                 </div>
@@ -189,7 +196,7 @@ export default function SignupPage() {
                     required
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="block w-full pl-11 pr-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
+                    className="block w-full rounded-lg border border-slate-200 py-3 pl-11 pr-4 transition-shadow focus:border-teal-700 focus:ring-2 focus:ring-teal-600/20"
                     placeholder="you@example.com"
                   />
                 </div>
@@ -207,7 +214,7 @@ export default function SignupPage() {
                     required
                     value={formData.password}
                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                    className="block w-full pl-11 pr-12 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
+                    className="block w-full rounded-lg border border-slate-200 py-3 pl-11 pr-12 transition-shadow focus:border-teal-700 focus:ring-2 focus:ring-teal-600/20"
                     placeholder="Create a password"
                   />
                   <button
@@ -232,7 +239,7 @@ export default function SignupPage() {
                     required
                     value={formData.confirmPassword}
                     onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
-                    className="block w-full pl-11 pr-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow"
+                    className="block w-full rounded-lg border border-slate-200 py-3 pl-11 pr-4 transition-shadow focus:border-teal-700 focus:ring-2 focus:ring-teal-600/20"
                     placeholder="Confirm your password"
                   />
                 </div>
@@ -242,15 +249,15 @@ export default function SignupPage() {
                 <input
                   type="checkbox"
                   required
-                  className="w-4 h-4 mt-1 text-blue-600 border-slate-300 rounded focus:ring-blue-500"
+                  className="mt-1 h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
                 />
                 <span className="ml-2 text-sm text-slate-600">
                   I agree to the{' '}
-                  <Link to="/terms" className="text-blue-600 hover:text-blue-500">
+                  <Link to="/terms" className="text-teal-700 hover:text-teal-800">
                     Terms of Service
                   </Link>{' '}
                   and{' '}
-                  <Link to="/privacy" className="text-blue-600 hover:text-blue-500">
+                  <Link to="/privacy" className="text-teal-700 hover:text-teal-800">
                     Privacy Policy
                   </Link>
                 </span>
@@ -259,7 +266,7 @@ export default function SignupPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-gradient-to-r from-blue-500 to-blue-600 text-white font-medium rounded-xl hover:from-blue-600 hover:to-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-blue-500/25"
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 py-3 font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {loading ? (
                   <Loader2 className="w-5 h-5 animate-spin" />
@@ -272,6 +279,25 @@ export default function SignupPage() {
               </button>
             </form>
           )}
+        </div>
+        </div>
+      </div>
+
+      <div className="relative hidden min-h-screen overflow-hidden bg-slate-950 lg:block">
+        <img
+          src="https://images.pexels.com/photos/3184436/pexels-photo-3184436.jpeg?auto=compress&cs=tinysrgb&w=1400"
+          alt="People collaborating at work"
+          className="absolute inset-0 h-full w-full object-cover opacity-70"
+        />
+        <div className="absolute inset-0 bg-slate-950/45" />
+        <div className="relative flex h-full items-end p-12 text-white">
+          <div className="max-w-xl">
+            <p className="mb-4 text-sm font-semibold uppercase tracking-[0.2em] text-amber-200">Built for both sides</p>
+            <h1 className="text-5xl font-bold leading-tight">One account for search, hiring, and follow-up.</h1>
+            <p className="mt-5 max-w-lg text-lg text-white/75">
+              Choose your role and start with the tools that match your next move.
+            </p>
+          </div>
         </div>
       </div>
     </div>

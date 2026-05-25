@@ -134,14 +134,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updateProfile = async (updates: Partial<Profile>) => {
     if (!user) return { error: new Error('No user logged in') };
+    const safeUpdates = { ...updates };
+    delete safeUpdates.id;
+    delete safeUpdates.email;
+    delete safeUpdates.role;
+    delete safeUpdates.created_at;
 
     const { error } = await supabase
       .from('profiles')
-      .update(updates)
+      .update(safeUpdates)
       .eq('id', user.id);
 
     if (!error) {
-      setProfile((prev) => prev ? { ...prev, ...updates } : null);
+      setProfile((prev) => prev ? { ...prev, ...safeUpdates } : null);
     }
 
     return { error };
